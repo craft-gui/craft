@@ -543,8 +543,9 @@ impl ElementInternals for SliderInner {
             && (self.min..=self.max).contains(&value)
         {
             self.update_value_from_event(value);
+            return Ok(());
         }
-        Ok(())
+        self.element_data.on_access_event(event)
     }
 
     fn on_event(&mut self, event: &mut EventKind, _text_context: &mut TextContext) {

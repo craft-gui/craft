@@ -3,11 +3,11 @@ use std::ops::Deref;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use issho::{IsshoError, SelectionData};
+use issho::IsshoError;
 
 use winit::window::Window;
 
-use crate::elements::ElementInternals;
+use crate::elements::{DynElement, ElementInternals};
 use crate::text::text_context::TextContext;
 
 #[derive(Clone)]
@@ -40,44 +40,12 @@ thread_local! {
         tree.set_native_platform();
         let text_context = tree.text_context.clone();
         tree.set_on_access_event(move |tree, node_id, event| -> Result<(), IsshoError> {
-            let mut node = tree.get_node(node_id).ok_or(IsshoError::MissingAccessNode(node_id))?;
-            if matches!(event, issho::AccessEvent::UnSelect) {
-                if !matches!(node.selection_data(), Some(SelectionData::SelectionGroupItem(item)) if item.is_selected) {
-                    return Ok(());
-                }
-                if let Some(owner) = std::iter::successors(tree.get_parent(node_id), |&key| tree.get_parent(key))
-                    .filter_map(|key| tree.get_node(key))
-                    .find(|node| matches!(node.selection_data(), Some(SelectionData::SelectionGroup(_))))
-                {
-                    node = owner;
-                }
-            }
-            let target = node.context().ok_or(IsshoError::MissingAccessNode(node_id))?.clone();
-            drop(node);
-            let target = target.upgrade().ok_or(IsshoError::MissingAccessNode(node_id))?;
-            if matches!(event, issho::AccessEvent::Focus) {
-                if !target.borrow().is_visible() || tree.is_hidden(node_id) {
-                    return Ok(());
-                }
-                // Restoring the outline can borrow this same element if it already has focus.
-                crate::elements::set_focus_outline_visible(true);
-                let mut target = target.borrow_mut();
-                if target.is_keyboard_focusable() {
-                    target.focus();
-                } else {
-                    target.on_access_event(event)?;
-                }
-            } else {
-                let mut target = target.borrow_mut();
-                crate::elements::scrollable::handle_accessibility_scroll_event(&mut *target, &event);
-                target.on_access_event(event)?;
-            }
-            let window = target
-            .borrow()
-            .element_data()
-            .window
-            .as_ref()
-            .and_then(Weak::upgrade);
+            let target = tree.get_node(node_id)
+                .and_then(|node| node.context().and_then(Weak::upgrade))
+                .map(DynElement::new)
+                .ok_or(IsshoError::MissingAccessNode(node_id))?;
+            target.dispatch_access_event(event)?;
+            let window = target.borrow().element_data().window.as_ref().and_then(Weak::upgrade);
             if let Some(window) = window
                 && let Some(context) = text_context.borrow_mut().as_mut()
             {
@@ -157,15 +125,120 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
-    use issho::AccessEvent;
+    use issho::{AccessEvent, IsshoError};
 
     use craft_primitives::NonNegativeF32;
     use craft_primitives::geometry::{Affine, Size};
 
     use crate::app::{dequeue_event, queue_event};
-    use crate::elements::{Button, Container, DynElement, Element, ElementData as _, ElementInternals, Text, Window};
-    use crate::events::{ClickEvent, ClickTrigger, EventKind};
+    use crate::drivers::headless::run;
+    use crate::elements::{
+        Button, Container, ContextMenu, ContextMenuItem, DynElement, Element, ElementData as _, ElementInternals, Text, Window,
+    };
+    use crate::events::{ClickEvent, ClickTrigger, Event, EventKind};
     use crate::text::text_context::TextContext;
+
+    #[test]
+    fn context_menu_request_defers_to_issho_until_the_menu_owner_is_reached() {
+        run("Accessible context menu", |test| {
+            let window = Window::new("Owner");
+            let host = Container::new();
+            let child = Button::new();
+            let menu = ContextMenu::new();
+            host.set_context_menu(&menu);
+            host.push_child(&child);
+            window.push_child(&host);
+            test.open(&window, Size::new(320.0, 240.0));
+
+            let tree = window.inner.borrow().access_tree.clone();
+            let key = child.inner.borrow().element_data().access_key.unwrap();
+            assert!(matches!(
+                tree.dispatch_access_event(key, AccessEvent::ShowContextMenu),
+                Err(IsshoError::NoContextMenu)
+            ));
+            assert!(menu.get_parent().is_err());
+
+            let parent = tree.get_parent(key).unwrap();
+            assert!(tree.dispatch_access_event(parent, AccessEvent::ShowContextMenu).is_ok());
+            test.drive();
+            assert!(menu.is_focused());
+        });
+    }
+
+    #[test]
+    fn submenu_accessibility_actions_keep_focus_and_expansion_in_sync() {
+        use issho::ExpandCollapseState::ExpandCollapseState::{Collapsed, Expanded, LeafNode};
+
+        run("Accessible submenu", |test| {
+            let window = Window::new("Owner");
+            let menu = ContextMenu::column();
+            let branch = ContextMenuItem::row();
+            let submenu = ContextMenu::column();
+            let command = ContextMenuItem::row();
+            let invoked = Rc::new(Cell::new(false));
+            let clicked = invoked.clone();
+            command.add_click_listener(move |event| clicked.set(matches!(event.trigger, ClickTrigger::Accessibility)));
+            submenu.push_child(&command);
+            branch.set_context_menu(&submenu);
+            menu.push_child(&branch);
+            test.open(&window, Size::new(320.0, 240.0));
+            menu.show(&window, None);
+            test.drive();
+
+            let tree = window.inner.borrow().access_tree.clone();
+            let key = branch.inner.borrow().element_data().access_key.unwrap();
+            let state = || tree.get_node(key).unwrap().expanded();
+            assert_eq!(state(), Collapsed);
+            assert!(tree.is_focused(key));
+            assert!(tree.dispatch_access_event(key, AccessEvent::Expand).is_ok());
+            test.drive();
+            assert_eq!(state(), Expanded);
+            assert!(command.is_focused());
+            assert!(tree.dispatch_access_event(key, AccessEvent::Collapse).is_ok());
+            test.drive();
+            assert_eq!(state(), Collapsed);
+            assert!(tree.is_focused(key));
+
+            assert!(tree.dispatch_access_event(key, AccessEvent::ShowContextMenu).is_ok());
+            test.drive();
+            let leaf = command.inner.borrow().element_data().access_key.unwrap();
+            assert!(tree.dispatch_access_event(leaf, AccessEvent::Invoke).is_ok());
+            test.drive();
+            assert!(invoked.get());
+            assert!(menu.get_parent().is_err() && submenu.get_parent().is_err());
+            assert_eq!(state(), Collapsed);
+            branch.set_context_menu(None);
+            assert_eq!(state(), LeafNode);
+        });
+    }
+
+    #[test]
+    fn context_menu_listener_can_handle_an_accessibility_request_without_a_pointer() {
+        run("Accessible context request", |test| {
+            let window = Window::new("Owner");
+            let button = Button::new();
+            let menu = ContextMenu::new();
+            window.set_context_menu(&menu);
+            window.push_child(&button);
+            let calls = Rc::new(Cell::new(0));
+            button.add_context_requested_listener({
+                let calls = calls.clone();
+                move |event| {
+                    assert!(event.position.is_none());
+                    assert!(event.target() == event.current_target());
+                    event.prevent_default();
+                    calls.set(calls.get() + 1);
+                }
+            });
+            test.open(&window, Size::new(320.0, 240.0));
+
+            let tree = window.inner.borrow().access_tree.clone();
+            let key = button.inner.borrow().element_data().access_key.unwrap();
+            assert!(tree.dispatch_access_event(key, AccessEvent::ShowContextMenu).is_ok());
+            assert_eq!(calls.get(), 1);
+            assert!(menu.get_parent().is_err());
+        });
+    }
 
     #[test]
     fn access_events_drain_every_queued_event() {

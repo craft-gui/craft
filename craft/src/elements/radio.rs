@@ -226,8 +226,9 @@ impl ElementInternals for RadioInner {
     fn on_access_event(&mut self, event: AccessEvent) -> Result<(), IsshoError> {
         if matches!(event, AccessEvent::Select | AccessEvent::AddToSelection) && !self.is_selected() {
             self.set_value();
+            return Ok(());
         }
-        Ok(())
+        self.element_data.on_access_event(event)
     }
 }
 

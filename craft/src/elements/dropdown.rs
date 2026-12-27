@@ -150,7 +150,7 @@ impl ElementInternals for DropdownInner {
                 self.open_menu();
             }
             AccessEvent::Collapse | AccessEvent::Invoke if !self.is_floating_window_hidden => self.close_menu(),
-            _ => {}
+            _ => return self.element_data.on_access_event(event),
         }
         Ok(())
     }

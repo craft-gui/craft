@@ -159,7 +159,7 @@ impl ElementInternals for ButtonInner {
                 node.selection_data(),
                 Some(SelectionData::SelectionGroupItem(item)) if !item.is_selected
             ),
-            _ => false,
+            _ => return data.on_access_event(event),
         };
         if node.enabled() && activate {
             let target = data.me.upgrade().ok_or(IsshoError::MissingAccessNode(key))?;

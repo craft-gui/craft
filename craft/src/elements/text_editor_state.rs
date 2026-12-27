@@ -397,6 +397,11 @@ impl TextEditorState {
         self.clear_cache();
     }
 
+    pub(super) fn place_caret(&mut self, text_context: &mut TextContext, position: Point, scroll_y: f64) {
+        let point = pointer_to_editor_position(position, self.origin, scroll_y, self.scale_factor);
+        self.driver(text_context).move_to_point(point.x as f32, point.y as f32);
+    }
+
     pub fn pointer_down(&mut self, text_context: &mut TextContext, event: &PointerButtonEvent, scroll_y: f64) {
         self.set_pointer_position(event.position, scroll_y);
         self.pointer_down = true;

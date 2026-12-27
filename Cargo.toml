@@ -77,7 +77,8 @@ default-features = false
 features = ["std"]
 
 [workspace.dependencies.dpi]
-version = "0.1.2"
+git = "https://github.com/AustinMReppert/winit.git"
+rev = "ab577771919a235f6a17254bc2ac63649b018301"
 default-features = false
 features = []
 
@@ -102,6 +103,11 @@ default-features = false
 features = ["default", "js"]
 
 [workspace.dependencies.winit]
-version = "=0.31.0-beta.5"
+git = "https://github.com/AustinMReppert/winit.git"
+rev = "ab577771919a235f6a17254bc2ac63649b018301"
 default-features = false
 features = []
+
+[workspace.dependencies.winit-core]
+git = "https://github.com/AustinMReppert/winit.git"
+rev = "ab577771919a235f6a17254bc2ac63649b018301"

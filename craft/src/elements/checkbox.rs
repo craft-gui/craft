@@ -218,8 +218,9 @@ impl ElementInternals for CheckboxInner {
     fn on_access_event(&mut self, event: AccessEvent) -> Result<(), IsshoError> {
         if let AccessEvent::Toggle = event {
             self.toggle();
+            return Ok(());
         }
-        Ok(())
+        self.element_data.on_access_event(event)
     }
 }
 

@@ -6,10 +6,10 @@ use craft_primitives::geometry::Point;
 use craft_renderer::HitTestTargets;
 
 use crate::app::{FOCUS, dequeue_event};
-use crate::elements::{DynElement, ElementInternals, Window};
+use crate::elements::{DynElement, Element, ElementInternals, Window};
 use crate::events::click::ClickState;
 use crate::events::helpers::{TargetPath, call_user_event_handlers, freeze_target_list, find_target, nearest_common_ancestor};
-use crate::events::{ClickEvent, Event, EventKind, PointerEnterEvent, PointerLeaveEvent};
+use crate::events::{ClickEvent, ContextRequestedEvent, Event, EventKind, PointerEnterEvent, PointerLeaveEvent};
 use crate::events::{PointerButton, PointerId, PointerKind};
 use crate::text::text_context::TextContext;
 
@@ -43,6 +43,13 @@ pub(super) fn dispatch_event(
         for current_target in targets.iter() {
             event.base_mut().current_target = DynElement::new(current_target.clone());
             current_target.borrow_mut().on_event(event, text_context);
+            if let EventKind::ContextRequested(request) = event
+                && !request.is_default_prevented()
+                && let Some(menu) = request.base().current_target.get_context_menu()
+            {
+                menu.show(&request.base().current_target, request.position);
+                break;
+            }
             if event.is_propagation_stopped() {
                 break;
             }
@@ -192,6 +199,7 @@ impl EventDispatcher {
 
     fn maybe_dispatch_pointer_click(
         &self,
+        window: &Window,
         pressed_target: Option<Weak<RefCell<dyn ElementInternals>>>,
         target_was_pointer_captured: bool,
         event_kind: &EventKind,
@@ -200,9 +208,6 @@ impl EventDispatcher {
         let EventKind::PointerUp(button) = event_kind else {
             return;
         };
-        if button.button != Some(PointerButton::Left) {
-            return;
-        }
         let Some(down_target) = pressed_target.and_then(|target| target.upgrade()) else {
             return;
         };
@@ -214,8 +219,22 @@ impl EventDispatcher {
         };
 
         if let Some(target) = click_target {
-            let mut click = EventKind::Click(ClickEvent::from_pointer(DynElement::new(target.clone()), button));
-            dispatch_event(&mut click, &freeze_target_list(target), text_context);
+            // Only synthesize requests for headless windows and backends that lack them.
+            const NATIVE_CONTEXT_REQUESTS: bool = cfg!(any(
+                windows,
+                target_os = "macos",
+                target_arch = "wasm32",
+                all(unix, not(any(target_vendor = "apple", target_os = "android", target_os = "redox"))),
+            ));
+            let element = DynElement::new(target.clone());
+            let mut event = match button.button {
+                Some(PointerButton::Left) => EventKind::Click(ClickEvent::from_pointer(element, button)),
+                Some(PointerButton::Right) if !NATIVE_CONTEXT_REQUESTS || window.inner.borrow().headless => {
+                    EventKind::ContextRequested(ContextRequestedEvent::new(element, Some(button.position)))
+                }
+                _ => return,
+            };
+            dispatch_event(&mut event, &freeze_target_list(target), text_context);
         }
     }
 
@@ -300,15 +319,18 @@ impl EventDispatcher {
             // Find the target and freeze the list, so the same set of elements are visited across sub event dispatches.
             let target = captured.unwrap_or_else(|| find_target(&root, mouse_position, &self.hit_test_targets));
             targets = freeze_target_list(target);
-        } else if event_kind.is_keyboard_event() {
-            FOCUS.with(|f| {
-                let focus_ref = f.borrow();
-                if let Some(focus_ref) = focus_ref.clone()
-                    && let Some(focus) = focus_ref.upgrade()
-                {
-                    targets = freeze_target_list(focus);
-                }
-            });
+        } else if let EventKind::ContextRequested(request) = event_kind
+            && request.position.is_some()
+        {
+            targets = freeze_target_list(find_target(&root, request.position, &self.hit_test_targets));
+        } else if (event_kind.is_keyboard_event() || matches!(event_kind, EventKind::ContextRequested(_)))
+            && let Some(focus) = FOCUS.with_borrow(|focus| focus.as_ref().and_then(Weak::upgrade))
+        {
+            let path = freeze_target_list(focus);
+            // A native context request belongs to the window that received it.
+            if event_kind.is_keyboard_event() || path.last().is_some_and(|node| Rc::ptr_eq(node, &root)) {
+                targets = path;
+            }
         }
 
         if targets.is_empty() {
@@ -350,7 +372,7 @@ impl EventDispatcher {
             }
         }
 
-        self.maybe_dispatch_pointer_click(pressed_target, is_pointer_captured, event_kind, text_context);
+        self.maybe_dispatch_pointer_click(&window, pressed_target, is_pointer_captured, event_kind, text_context);
 
         if event_kind.is_system_pointer_event() {
             self.previous_targets.clear();

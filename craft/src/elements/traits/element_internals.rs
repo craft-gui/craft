@@ -20,7 +20,7 @@ use crate::elements::scrollable::{ScrollState, draw_scrollbar};
 use crate::elements::{DynElement, ElementData, ScrollOptions, WindowInternal};
 use crate::events::{PointerId};
 use crate::events::pointer_capture::PointerCapture;
-use crate::events::{CheckboxToggledHandler, ClickHandler, CustomHandler, DropdownItemSelectedHandler, EventCallback, EventCallbackKind, EventKind, EventListenerOptions, FocusEvent, FocusHandler, KeyboardInputHandler, PointerCaptureHandler, PointerEnterHandler, PointerEventHandler, PointerLeaveHandler, PointerUpdateHandler, RadioValueChangedHandler, ScrollHandler, SliderValueChangedHandler, TextInputChangedHandler, TextInputSubmittedHandler, ToggleHandler, UnfocusEvent, UnfocusHandler};
+use crate::events::{CheckboxToggledHandler, ClickHandler, ContextRequestedHandler, CustomHandler, DropdownItemSelectedHandler, EventCallback, EventCallbackKind, EventKind, EventListenerOptions, FocusEvent, FocusHandler, KeyboardInputHandler, PointerCaptureHandler, PointerEnterHandler, PointerEventHandler, PointerLeaveHandler, PointerUpdateHandler, RadioValueChangedHandler, ScrollHandler, SliderValueChangedHandler, TextInputChangedHandler, TextInputSubmittedHandler, ToggleHandler, UnfocusEvent, UnfocusHandler};
 use crate::layout::GummyTree;
 use crate::layout::layout::Layout;
 use crate::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, BoxSizing, Display, FlexDirection, FlexWrap, FontStyle, FontWeight, JustifyContent, Overflow, Position, ScrollbarColor, Style, StyleVariant, TextAlign, TextStyle, Underline, Unit};
@@ -545,6 +545,10 @@ pub trait ElementInternals: ElementData + Any + Drop {
 
     fn on_click(&mut self, on_click: ClickHandler) {
         self.add_event_listener(EventCallbackKind::Click(on_click), EventListenerOptions::default());
+    }
+
+    fn on_context_requested(&mut self, handler: ContextRequestedHandler) {
+        self.add_event_listener(EventCallbackKind::ContextRequested(handler), EventListenerOptions::default());
     }
 
     fn on_toggle(&mut self, on_toggle: ToggleHandler) {
@@ -1447,8 +1451,8 @@ pub trait ElementInternals: ElementData + Any + Drop {
         }
     }
 
-    fn on_access_event(&mut self, _event: AccessEvent) -> Result<(), IsshoError> {
-        Ok(())
+    fn on_access_event(&mut self, event: AccessEvent) -> Result<(), IsshoError> {
+        self.element_data().on_access_event(event)
     }
 
     /// Animates the element.

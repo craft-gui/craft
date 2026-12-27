@@ -5,8 +5,8 @@ use craft::Gradient;
 use craft::LiveSetting;
 use craft::Role;
 use craft::elements::Element;
-use craft::elements::{AsElement, ScrollOptions};
-use craft::events::{CheckboxToggledEvent, ClickEvent, CustomEvent, DropdownItemSelectedEvent, EventCallbackKind, EventListenerOptions, FocusEvent, KeyboardEvent, PointerButtonEvent, PointerCaptureEvent, PointerEnterEvent, PointerLeaveEvent, PointerMovedEvent, RadioValueChangedEvent, ScrollEvent, SliderValueChangedEvent, TextInputChangedEvent, TextInputSubmittedEvent, ToggleEvent, UnfocusEvent};
+use craft::elements::{AsElement, ContextMenu, ScrollOptions};
+use craft::events::{CheckboxToggledEvent, ClickEvent, ContextRequestedEvent, CustomEvent, DropdownItemSelectedEvent, EventCallbackKind, EventListenerOptions, FocusEvent, KeyboardEvent, PointerButtonEvent, PointerCaptureEvent, PointerEnterEvent, PointerLeaveEvent, PointerMovedEvent, RadioValueChangedEvent, ScrollEvent, SliderValueChangedEvent, TextInputChangedEvent, TextInputSubmittedEvent, ToggleEvent, UnfocusEvent};
 use craft::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, BoxSizing, Display, FlexDirection, FlexWrap, FontStyle, FontWeight, JustifyContent, Overflow, Position, ScrollbarColor, TextAlign, Unit};
 use craft::theme::{ColorRole, ShapeRole, TypographyRole};
 
@@ -38,6 +38,12 @@ pub trait ElementBuilder: Sized {
 
     fn shape_role(self, role: ShapeRole) -> Self {
         self.element().set_shape_role(role);
+        self
+    }
+
+    /// Shows this menu on an unhandled context request. Pass `None` to remove it.
+    fn context_menu(self, menu: impl Into<Option<ContextMenu>>) -> Self {
+        self.element().set_context_menu(menu);
         self
     }
 
@@ -160,6 +166,11 @@ pub trait ElementBuilder: Sized {
 
     fn on_click<Message: 'static>(self, on_click: impl Fn(&mut ClickEvent) -> Message + 'static) -> Self {
         self.element().add_click_listener(event_handler(on_click));
+        self
+    }
+
+    fn on_context_requested<Message: 'static>(self, handler: impl Fn(&mut ContextRequestedEvent) -> Message + 'static) -> Self {
+        self.element().add_context_requested_listener(event_handler(handler));
         self
     }
 

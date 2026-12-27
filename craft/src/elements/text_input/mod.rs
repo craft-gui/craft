@@ -12,6 +12,9 @@ use craft_renderer::text_renderer_data::TextScroll;
 
 use craft_resource_manager::ResourceManager;
 
+use issho::{AccessEvent, IsshoError};
+use smallvec::SmallVec;
+
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{Ime, MouseButton as PointerButton};
 use winit::keyboard::{Key, NamedKey};
@@ -20,6 +23,7 @@ use winit::window::{ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeR
 use crate::app::{ELEMENTS, queue_event, request_apply_layout};
 use crate::elements::element_data::ElementData;
 use crate::elements::text_editor_state::TextEditorState;
+use crate::elements::text_menu::{TextAction, show_text_menu, starts_selection};
 use crate::elements::traits::clone_element;
 use crate::elements::{internal_helpers, scrollable, AsElement, DynElement, Element, ElementInternals};
 use crate::events::{Event, EventKind, TextInputSubmittedEvent};
@@ -63,15 +67,6 @@ pub struct TextInputInner {
     pub(crate) state: TextEditorState,
     scroll_x: f32,
     pub(crate) me: Weak<RefCell<Self>>,
-}
-
-#[allow(dead_code)]
-/// An external message that allows others to command the TextInput.
-pub enum TextInputMessage {
-    Copy,
-    Paste,
-    Cut,
-    // TODO: Add more messages.
 }
 
 impl TextInput {
@@ -290,6 +285,13 @@ impl ElementInternals for TextInputInner {
         self.maybe_end_overlay(render_list);
     }
 
+    fn on_access_event(&mut self, event: AccessEvent) -> Result<(), IsshoError> {
+        if matches!(event, AccessEvent::ShowContextMenu) && !self.menu_actions().is_empty() {
+            return self.element_data.request_context_menu();
+        }
+        self.element_data.on_access_event(event)
+    }
+
     fn on_event(&mut self, event: &mut EventKind, text_context: &mut TextContext) {
         self.state.is_active = true;
         let focused = self.is_focused();
@@ -322,32 +324,21 @@ impl ElementInternals for TextInputInner {
         let editor_generation = self.state.editor().generation();
         let scroll_y = self.element_data.scroll().scroll_y() as f64;
 
-        if let EventKind::Custom(custom_event) = &*event
-            && let Some(msg) = custom_event.data::<TextInputMessage>()
-        {
-            match msg {
-                TextInputMessage::Copy => {
-                    self.state.copy(text_context);
-                }
-                TextInputMessage::Paste => {
-                    if self.disabled {
-                        return;
-                    }
-                    self.request_paste();
-                    self.mark_dirty();
-                    //generate_text_changed_event(&mut self.state.editor);
-                }
-                TextInputMessage::Cut => {
-                    if self.disabled {
-                        return;
-                    }
-                    self.state.cut(text_context);
-                    self.mark_dirty();
+        match event {
+            EventKind::ContextRequested(request) => {
+                let actions = self.menu_actions();
+                if show_text_menu(self, request, &actions)
+                    && self.state.editor().selected_text().is_none()
+                    && let Some(position) = request.position
+                {
+                    self.state.place_caret(text_context, position, scroll_y);
                 }
             }
-        }
-
-        match event {
+            EventKind::Custom(event) if !self.disabled && !self.state.editor().is_composing() => {
+                if let Some(action) = event.data::<TextAction>() {
+                    self.apply_text_action(*action, text_context);
+                }
+            }
             EventKind::Focus(_) if focused => {
                 self.start_cursor_blink();
                 self.update_horizontal_scroll();
@@ -392,7 +383,7 @@ impl ElementInternals for TextInputInner {
                 }
                 keyboard_event.stop_propagation();
             }
-            EventKind::PointerDown(pointer_button) if pointer_button.button == Some(PointerButton::Left) => {
+            EventKind::PointerDown(pointer_button) if starts_selection(pointer_button, &self.element_data) => {
                 self.focus();
                 self.set_pointer_capture(pointer_button.pointer_id);
                 self.state.pointer_down(text_context, pointer_button, scroll_y);
@@ -503,6 +494,50 @@ impl ElementInternals for TextInputInner {
 }
 
 impl TextInputInner {
+    fn menu_actions(&self) -> SmallVec<[TextAction; 7]> {
+        let editor = self.state.editor();
+        if self.disabled || editor.is_composing() {
+            return SmallVec::new();
+        }
+        let selected = editor.selected_text().is_some();
+        [
+            (TextAction::Undo, editor.can_undo()),
+            (TextAction::Redo, editor.can_redo()),
+            (TextAction::Cut, selected && crate::clipboard::CAN_COPY),
+            (TextAction::Copy, selected && crate::clipboard::CAN_COPY),
+            (TextAction::Paste, cfg!(feature = "clipboard")),
+            (TextAction::Delete, selected),
+            (TextAction::SelectAll, !editor.raw_text().is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(action, available)| available.then_some(action))
+        .collect()
+    }
+
+    fn apply_text_action(&mut self, action: TextAction, context: &mut TextContext) {
+        let generation = self.state.editor().generation();
+        match action {
+            TextAction::Copy => return self.state.copy(context),
+            TextAction::Paste => return self.request_paste(),
+            TextAction::SelectAll => return self.state.driver(context).select_all(),
+            TextAction::Undo => self.state.driver(context).undo(),
+            TextAction::Redo => self.state.driver(context).redo(),
+            TextAction::Cut => self.state.cut(context),
+            TextAction::Delete => {
+                if self.state.editor().selected_text().is_none() {
+                    return;
+                }
+                self.state.driver(context).delete_selection(true);
+            }
+        }
+        if self.state.editor().generation() != generation {
+            if !self.state.is_layout_dirty {
+                self.state.clear_cache();
+            }
+            self.state.generate_text_changed_event(&self.element_data);
+        }
+    }
+
     fn text_viewport(&self) -> Rectangle {
         let layout = &self.element_data.layout;
         let local_box = layout.local_box();

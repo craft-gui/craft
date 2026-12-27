@@ -226,6 +226,8 @@ impl HeadlessApp {
             window.clone(),
             WindowEvent::PointerMoved {
                 device_id: None,
+                event_time: None,
+                history: Vec::new(),
                 position: PhysicalPosition::new(point.x * scale_factor, point.y * scale_factor),
                 primary: true,
                 source: PointerSource::Mouse,
@@ -238,6 +240,7 @@ impl HeadlessApp {
             window.clone(),
             WindowEvent::PointerButton {
                 device_id: None,
+                event_time: None,
                 state,
                 position: PhysicalPosition::new(
                     window.mouse_position().unwrap_or_default().x * window.effective_scale_factor(),
@@ -339,6 +342,112 @@ mod harness_tests {
             test.click(&button);
 
             assert!(clicked.get());
+        });
+    }
+
+    #[test]
+    fn submenu_focus_transfer_preserves_the_click_until_release() {
+        use crate::elements::{ContextMenu, ContextMenuItem};
+        use super::{HeadlessApp, Point, WindowEvent};
+
+        run("Submenu focus", |test| {
+            let owner = Window::new_with_renderer("Owner", RendererType::Blank);
+            test.open(&owner, Size::new(400.0, 300.0));
+            let menu = ContextMenu::column();
+            let submenu = ContextMenu::column();
+            let item = ContextMenuItem::row();
+            let selected = Rc::new(Cell::new(false));
+            let clicked = selected.clone();
+            item.add_click_listener(move |_| clicked.set(true));
+            submenu.push_child(item);
+            let more = ContextMenuItem::row();
+            more.set_context_menu(&submenu);
+            menu.push_child(&more);
+            menu.show(&owner, None);
+            test.drive();
+            let parent = HeadlessApp::element_window(&menu);
+            test.pointer_move(&parent, Point::new(12.0, 12.0));
+            assert!(more.is_focused());
+            let child = HeadlessApp::element_window(&submenu);
+            test.pointer_move(&child, Point::new(12.0, 12.0));
+            test.driver.send_event(parent, WindowEvent::Focused(false));
+            test.driver.send_event(child.clone(), WindowEvent::Focused(true));
+            test.pointer_down(&child);
+            assert!(submenu.get_parent().is_ok());
+            test.pointer_up(&child);
+            assert!(selected.get());
+            assert!(submenu.get_parent().is_err());
+            assert!(menu.get_parent().is_err());
+        });
+    }
+
+    #[test]
+    fn keyboard_navigation_restores_menu_and_host_focus() {
+        use winit::keyboard::{Key, KeyCode, KeyLocation, NamedKey, PhysicalKey};
+
+        use crate::elements::{ContextMenu, ContextMenuItem, Text};
+        use super::{ElementState, HeadlessApp, KeyEvent};
+
+        let press = |key, code| KeyEvent {
+            physical_key: PhysicalKey::Code(code),
+            logical_key: Key::Named(key),
+            text: None,
+            location: KeyLocation::Standard,
+            state: ElementState::Pressed,
+            repeat: false,
+            text_with_all_modifiers: None,
+            key_without_modifiers: Key::Named(key),
+        };
+
+        run("Menu keyboard navigation", |test| {
+            let owner = Window::new_with_renderer("Owner", RendererType::Blank);
+            let host = Text::new("Primary");
+            host.set_selectable(false);
+            let menu = ContextMenu::column();
+            let first = ContextMenuItem::row();
+            let more = ContextMenuItem::row();
+            let submenu = ContextMenu::column();
+            let leaf = ContextMenuItem::row();
+            let selected = Rc::new(Cell::new(false));
+            let clicked = selected.clone();
+            leaf.add_click_listener(move |_| clicked.set(true));
+            submenu.push_child(&leaf);
+            more.set_context_menu(&submenu);
+            menu.push_child(&first);
+            menu.push_child(&more);
+            host.set_context_menu(&menu);
+            owner.push_child(&host);
+            test.open(&owner, Size::new(400.0, 300.0));
+            test.keyboard_input(&owner, press(NamedKey::Tab, KeyCode::Tab));
+            assert!(host.is_focused());
+            menu.show(&host, None);
+            test.drive();
+            assert!(first.is_focused());
+
+            // The parent popup receives native keys while its submenu is non-activating.
+            let parent = HeadlessApp::element_window(&menu);
+            test.keyboard_input(&parent, press(NamedKey::ArrowDown, KeyCode::ArrowDown));
+            assert!(more.is_focused());
+            for (key, code) in [(NamedKey::ArrowLeft, KeyCode::ArrowLeft), (NamedKey::Escape, KeyCode::Escape)] {
+                test.keyboard_input(&parent, press(NamedKey::ArrowRight, KeyCode::ArrowRight));
+                assert!(leaf.is_focused());
+                test.keyboard_input(&parent, press(key, code));
+                assert!(submenu.get_parent().is_err());
+                assert!(more.is_focused());
+            }
+
+            test.keyboard_input(&parent, press(NamedKey::ArrowRight, KeyCode::ArrowRight));
+            test.keyboard_input(&parent, press(NamedKey::Enter, KeyCode::Enter));
+            assert!(selected.get());
+            assert!(submenu.get_parent().is_err());
+            assert!(menu.get_parent().is_err());
+            assert!(host.is_focused());
+
+            menu.show(&host, None);
+            test.drive();
+            assert!(first.is_focused());
+            test.keyboard_input(&HeadlessApp::element_window(&menu), press(NamedKey::Escape, KeyCode::Escape));
+            assert!(host.is_focused());
         });
     }
 

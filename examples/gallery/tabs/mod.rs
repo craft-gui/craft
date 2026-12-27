@@ -12,6 +12,7 @@ mod box_shadows;
 mod calendar;
 mod checkboxes;
 mod collapsible;
+mod context_menu;
 mod dropdown;
 mod gradients;
 mod image;
@@ -68,6 +69,7 @@ pub(super) fn examples() -> impl IntoIterator<Item = GalleryExample> {
         GalleryExample::titled("Calendar", calendar::CalendarDemo),
         GalleryExample::new("Text Input", text_input::TextInputDemo::new()),
         GalleryExample::new("Dropdown", dropdown::DropdownDemo),
+        GalleryExample::titled("Context Menu", context_menu::ContextMenuDemo::new()),
         GalleryExample::new("Text", text::TextDemo),
         GalleryExample::new("Variable Fonts", variable_fonts::VariableFontsDemo::new()),
         GalleryExample::new("TinyVG", tinyvg::TinyVgDemo),

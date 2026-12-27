@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::path::Path;
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use maudio::engine::Engine;
@@ -12,7 +12,9 @@ use craft_runtime::time::sleep;
 use super::{AudioInner, PlaybackTimes};
 
 thread_local! {
-    static ENGINE: Option<Engine> = {
+    // WASAPI needs its worker thread during shutdown. Keep ownership with the
+    // players so the engine is released before Windows runs TLS destructors.
+    static ENGINE: RefCell<Weak<Engine>> = {
         #[cfg(target_os = "windows")]
         {
             // Initialize COM in winit's apartment before MiniAudio chooses its threading model.
@@ -21,21 +23,31 @@ thread_local! {
                 CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
             }
         }
-        Engine::new().ok()
+        RefCell::new(Weak::new())
     };
 }
 
 pub(super) struct Player {
     sound: Sound,
+    _engine: Rc<Engine>,
     owner: Weak<RefCell<AudioInner>>,
     updating: bool,
 }
 
 impl Player {
     pub fn open(path: &Path, owner: Weak<RefCell<AudioInner>>) -> Option<Self> {
-        let sound = ENGINE.with(|engine| engine.as_ref()?.new_sound_from_file(path).ok())?;
+        let engine = ENGINE.with_borrow_mut(|cached| {
+            if let Some(engine) = cached.upgrade() {
+                return Some(engine);
+            }
+            let engine = Rc::new(Engine::new().ok()?);
+            *cached = Rc::downgrade(&engine);
+            Some(engine)
+        })?;
+        let sound = engine.new_sound_from_file(path).ok()?;
         Some(Self {
             sound,
+            _engine: engine,
             owner,
             updating: false,
         })

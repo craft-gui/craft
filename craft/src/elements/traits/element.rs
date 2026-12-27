@@ -11,9 +11,9 @@ use smol_str::SmolStr;
 use crate::{LiveSetting, CraftError, Role, accessibility};
 use crate::app::queue_event;
 use crate::elements::scrollable::{ScrollOptions, ScrollState};
-use crate::elements::{AsElement, DynElement};
+use crate::elements::{AsElement, ContextMenu, DynElement};
 use crate::events::PointerId;
-use crate::events::{CheckboxToggledEvent, ClickEvent, CustomEvent, EventCallbackKind, EventKind, EventListenerOptions, FocusEvent, KeyboardEvent, PointerButtonEvent, PointerCaptureEvent, PointerEnterEvent, PointerLeaveEvent, PointerMovedEvent, RadioValueChangedEvent, ScrollEvent, SliderValueChangedEvent, TextInputChangedEvent, TextInputSubmittedEvent, ToggleEvent, UnfocusEvent};
+use crate::events::{CheckboxToggledEvent, ClickEvent, ContextRequestedEvent, CustomEvent, EventCallbackKind, EventKind, EventListenerOptions, FocusEvent, KeyboardEvent, PointerButtonEvent, PointerCaptureEvent, PointerEnterEvent, PointerLeaveEvent, PointerMovedEvent, RadioValueChangedEvent, ScrollEvent, SliderValueChangedEvent, TextInputChangedEvent, TextInputSubmittedEvent, ToggleEvent, UnfocusEvent};
 use crate::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, BoxSizing, Display, FlexDirection, FlexWrap, FontStyle, FontWeight, JustifyContent, Overflow, Position, ScrollbarColor, TextAlign, Underline, Unit};
 use crate::theme::{ColorRole, ShapeRole, TypographyRole, scope};
 
@@ -58,6 +58,33 @@ pub trait Element: Clone + AsElement {
             element.apply_borders(element.element_data().applied_scale_factor);
             element.request_window_redraw();
         });
+    }
+
+    /// Shows this menu on an unhandled context request.
+    fn set_context_menu(&self, menu: impl Into<Option<ContextMenu>>) {
+        let menu = menu.into();
+        self.with_mut(|element| {
+            let data = element.element_data_mut();
+            data.context_menu = menu;
+            let Some(key) = data.access_key else { return };
+            let Some(mut node) = data.access_tree.get_node_mut(key) else { return };
+            node.set_keyboard_focusable(data.context_menu.is_some().then_some(true));
+            if node.role() == Role::MenuItem {
+                drop(node);
+                use issho::ExpandCollapseState::ExpandCollapseState;
+                let state = match &data.context_menu {
+                    None => ExpandCollapseState::LeafNode,
+                    Some(menu) if menu.get_parent().is_ok() => ExpandCollapseState::Expanded,
+                    Some(_) => ExpandCollapseState::Collapsed,
+                };
+                data.access_tree.set_expanded(key, state);
+            }
+        });
+    }
+
+    /// Returns this element's context menu.
+    fn get_context_menu(&self) -> Option<ContextMenu> {
+        self.with(|element| element.element_data().context_menu.clone())
     }
 
     /// Returns the element's children.
@@ -347,6 +374,11 @@ pub trait Element: Clone + AsElement {
     /// Adds a click listener.
     fn add_click_listener(&self, on_click: impl Fn(&mut ClickEvent) + 'static) {
         self.with_mut(|element| element.on_click(Rc::new(on_click)));
+    }
+
+    /// Adds a listener for context menu requests.
+    fn add_context_requested_listener(&self, handler: impl Fn(&mut ContextRequestedEvent) + 'static) {
+        self.with_mut(|element| element.on_context_requested(Rc::new(handler)));
     }
 
     /// Adds a toggle listener.

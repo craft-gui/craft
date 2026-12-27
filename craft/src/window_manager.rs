@@ -64,6 +64,9 @@ impl WindowManager {
     }
 
     pub fn close_window(&mut self, window: &Window) {
+        while let Some(popup) = self.windows.iter().find(|other| other.is_popup_of(window)).cloned() {
+            self.close_window(&popup);
+        }
         self.windows.retain(|w| {
             let is_target = Rc::ptr_eq(&w.inner, &window.inner);
             if is_target {

@@ -199,6 +199,13 @@ pub struct ClickEvent {
     click_count: u32,
 }
 
+/// A request to show a context menu, with a logical position for pointer input.
+#[derive(Clone)]
+pub struct ContextRequestedEvent {
+    base: BaseEvent,
+    pub position: Option<Point>,
+}
+
 /// Sent after a [`Collapsible`](crate::elements::Collapsible) toggles.
 #[derive(Clone)]
 pub struct ToggleEvent {
@@ -228,6 +235,15 @@ impl ClickEvent {
 
     pub fn click_count(&self) -> u32 {
         self.click_count
+    }
+}
+
+impl ContextRequestedEvent {
+    pub fn new(target: DynElement, position: Option<Point>) -> Self {
+        Self {
+            base: BaseEvent::new(target),
+            position,
+        }
     }
 }
 
@@ -634,6 +650,16 @@ impl Event for ClickEvent {
     }
 }
 
+impl Event for ContextRequestedEvent {
+    fn base(&self) -> &BaseEvent {
+        &self.base
+    }
+
+    fn base_mut(&mut self) -> &mut BaseEvent {
+        &mut self.base
+    }
+}
+
 impl Event for ToggleEvent {
     fn base(&self) -> &BaseEvent {
         &self.base
@@ -868,6 +894,7 @@ pub type CalendarDateSelectedHandler = Rc<dyn Fn(&mut CalendarDateSelectedEvent)
 
 pub type CheckboxToggledHandler = Rc<dyn Fn(&mut CheckboxToggledEvent)>;
 pub type ClickHandler = Rc<dyn Fn(&mut ClickEvent)>;
+pub type ContextRequestedHandler = Rc<dyn Fn(&mut ContextRequestedEvent)>;
 pub type CustomHandler = Rc<dyn Fn(&mut CustomEvent)>;
 pub type DropdownItemSelectedHandler = Rc<dyn Fn(&mut DropdownItemSelectedEvent)>;
 pub type FocusHandler = Rc<dyn Fn(&mut FocusEvent)>;
@@ -892,6 +919,7 @@ pub enum EventCallbackKind {
     CalendarDateSelected(CalendarDateSelectedHandler),
     CheckboxToggled(CheckboxToggledHandler),
     Click(ClickHandler),
+    ContextRequested(ContextRequestedHandler),
     Custom(CustomHandler),
     DropdownItemSelected(DropdownItemSelectedHandler),
     Focus(FocusHandler),
@@ -936,6 +964,7 @@ pub enum EventKind {
     PointerUp(PointerButtonEvent),
     PointerDown(PointerButtonEvent),
     Click(ClickEvent),
+    ContextRequested(ContextRequestedEvent),
     Toggle(ToggleEvent),
     Focus(FocusEvent),
     KeyDown(KeyboardEvent),
@@ -995,6 +1024,7 @@ impl Event for EventKind {
             Self::PointerUp(event) => event.base(),
             Self::PointerDown(event) => event.base(),
             Self::Click(event) => event.base(),
+            Self::ContextRequested(event) => event.base(),
             Self::Toggle(event) => event.base(),
             Self::Focus(event) => event.base(),
             Self::KeyDown(event) => event.base(),
@@ -1027,6 +1057,7 @@ impl Event for EventKind {
             Self::PointerUp(event) => event.base_mut(),
             Self::PointerDown(event) => event.base_mut(),
             Self::Click(event) => event.base_mut(),
+            Self::ContextRequested(event) => event.base_mut(),
             Self::Toggle(event) => event.base_mut(),
             Self::Focus(event) => event.base_mut(),
             Self::KeyDown(event) => event.base_mut(),
