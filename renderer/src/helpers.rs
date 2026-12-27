@@ -11,12 +11,22 @@ use craft_primitives::gradient::{Extend, GradientKind, HueDirection};
 use vello_common::filter_effects::{Filter, FilterFunction};
 use vello_common::paint::{Image, ImageSource, PaintType};
 
+use winit_core::window::Window;
+
 use crate::Brush;
 use crate::render_command::{
     BoxShadowCmd, DrawBoxShadow, DrawCircleCmd, DrawCircleOutlineCmd, DrawRectCmd, DrawRectOutlineCmd, DrawTextCmd,
     FillBezPathCmd, PushLayerCmd, StrokeBezPathCmd,
 };
 use crate::text_renderer_data::{TextRenderItem, TextRenderLine};
+
+pub(crate) fn pre_present_notify(window: &dyn Window) {
+    // Wayland needs this to schedule frame callbacks. On macOS even this no-op
+    // synchronously calls the main thread, which waits for us during resize.
+    if !cfg!(target_os = "macos") {
+        window.pre_present_notify();
+    }
+}
 
 fn brush_to_paint(rect: Rectangle, brush: &Brush) -> PaintType {
     match brush {

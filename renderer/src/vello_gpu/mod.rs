@@ -22,7 +22,7 @@ use winit_core::window::Window;
 use crate::RenderCommand;
 use crate::helpers::{
     draw_box_shadow, draw_circle, draw_circle_outline, draw_filled_bez_path, draw_rect, draw_rect_outline,
-    draw_stroked_bez_path, draw_text, fill_glyphs, push_layer,
+    draw_stroked_bez_path, draw_text, fill_glyphs, pre_present_notify, push_layer,
 };
 use crate::redraw::request_redraw;
 use crate::render_list::RenderList;
@@ -242,15 +242,8 @@ impl Renderer for VelloGpuRenderer {
 
         device_handle.queue.submit([encoder.finish()]);
 
-        /*
-            This has to be called before present. Current only works on Wayland.
-            https://github.com/gfx-rs/wgpu/blob/bfa9aff16046e7e248e58129369d4bffeeb33d8d/examples/standalone/02_hello_window/src/main.rs#L144
-            It throttles the redraw event to the compositor refresh rate, but still allows for other events to be processed.
-            TODO: Don't call this when the F3 menu is enabled / VSync is off.
-        */
-        self.window.pre_present_notify();
-
         // Queue the texture to be presented on the surface
+        pre_present_notify(self.window.as_ref());
         self.presentation.present(&device_handle.queue, surface_texture);
 
         self.scene.reset();
