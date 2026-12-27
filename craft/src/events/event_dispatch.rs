@@ -6,7 +6,7 @@ use craft_primitives::geometry::Point;
 use craft_renderer::HitTestTargets;
 
 use crate::app::{FOCUS, dequeue_event};
-use crate::elements::{DynElement, ElementInternals, Window};
+use crate::elements::{DynElement, Element, ElementInternals, Window};
 use crate::events::click::ClickState;
 use crate::events::helpers::{TargetPath, call_user_event_handlers, freeze_target_list, find_target, nearest_common_ancestor};
 use crate::events::{ClickEvent, Event, EventKind, PointerEnterEvent, PointerLeaveEvent};
@@ -43,6 +43,13 @@ pub(super) fn dispatch_event(
         for current_target in targets.iter() {
             event.base_mut().current_target = DynElement::new(current_target.clone());
             current_target.borrow_mut().on_event(event, text_context);
+            if let EventKind::ContextRequested(request) = event
+                && !request.is_default_prevented()
+                && let Some(menu) = request.base().current_target.get_context_menu()
+            {
+                menu.show(&request.base().current_target, request.position);
+                break;
+            }
             if event.is_propagation_stopped() {
                 break;
             }
@@ -300,6 +307,15 @@ impl EventDispatcher {
             // Find the target and freeze the list, so the same set of elements are visited across sub event dispatches.
             let target = captured.unwrap_or_else(|| find_target(&root, mouse_position, &self.hit_test_targets));
             targets = freeze_target_list(target);
+        } else if let EventKind::ContextRequested(request) = event_kind {
+            if request.position.is_some() {
+                targets = freeze_target_list(find_target(&root, request.position, &self.hit_test_targets));
+            } else if let Some(focus) = FOCUS.with_borrow(|focus| focus.as_ref().and_then(Weak::upgrade)) {
+                let path = freeze_target_list(focus);
+                if path.last().is_some_and(|node| Rc::ptr_eq(node, &root)) {
+                    targets = path;
+                }
+            }
         } else if event_kind.is_keyboard_event() {
             FOCUS.with(|f| {
                 let focus_ref = f.borrow();

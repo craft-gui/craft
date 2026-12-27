@@ -1,6 +1,6 @@
 //! Stores one or more elements.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use gummy::AvailableSpace;
 
 use issho::AccessEvent;
+use issho::ExpandCollapseState::ExpandCollapseState;
 
-use craft_logging::info;
+use craft_logging::{info, warn};
 
 use craft_primitives::NonNegativeF32;
 use craft_primitives::geometry::{Point, Rectangle, Size};
@@ -28,23 +29,30 @@ use craft_runtime::runtime::LocalRuntime;
 use craft_runtime::sync::mpsc::{UnboundedSender, error::SendError};
 use craft_runtime::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+use smallvec::SmallVec;
+
 #[cfg(target_arch = "wasm32")]
 use web_time::{Duration, Instant};
 
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::MouseScrollDelta;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Theme as WindowTheme, Window as WinitWindow, WindowAttributes};
+use winit::raw_window_handle::HasWindowHandle;
+use winit::window::{
+    Theme as WindowTheme, Window as WinitWindow, WindowAnchor, WindowAttributes, WindowConstraintAdjustment,
+    WindowGravity, WindowPositioner, WindowType,
+};
 
 #[cfg(target_arch = "wasm32")]
 use {wasm_bindgen::JsCast, winit::platform::web::WindowAttributesWeb};
 
 use crate::{Color, pct};
 use crate::accessibility::CraftAccessTree;
-use crate::app::{App, GUMMY_TREE, WINDOW_MANAGER};
+use crate::app::{App, FOCUS, GUMMY_TREE, WINDOW_MANAGER};
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{apply_generic_container_layout, draw_generic_container, push_child_to_element};
-use crate::elements::{scrollable, AsElement, DynElement, Element, ElementInternals};
+use crate::elements::{scrollable, AsElement, ContextMenu, DynElement, Element, ElementInternals};
 use crate::events::pointer_capture::PointerCapture;
 use crate::events::{EventDispatcher, EventKind, Ime, KeyboardEvent, PointerKind, PointerScrollEvent};
 use crate::layout::GummyTree;
@@ -76,6 +84,82 @@ pub struct Window {
 #[derive(Clone, Debug)]
 pub struct WeakWindow {
     inner: Weak<RefCell<WindowInternal>>,
+}
+
+struct Popup {
+    owner: WeakWindow,
+    anchor: PopupAnchor,
+    content: PopupContent,
+    return_focus: Option<Weak<RefCell<dyn ElementInternals>>>,
+    activate: bool,
+}
+
+pub(super) enum PopupAnchor {
+    Point(Point),
+    MenuItem {
+        row: Rectangle,
+        key: issho::AccessKey,
+        hover: bool,
+    },
+}
+
+pub(super) enum PopupContent {
+    Fixed(Size<f32>),
+    ContextMenu(ContextMenu),
+}
+
+impl Popup {
+    fn create(
+        &self,
+        event_loop: &dyn ActiveEventLoop,
+        attributes: WindowAttributes,
+        size: Size<f32>,
+    ) -> Option<Box<dyn WinitWindow>> {
+        let owner = self.owner.upgrade()?;
+        // Opening a submenu on hover should not activate it.
+        let hover = matches!(self.anchor, PopupAnchor::MenuItem { hover: true, .. });
+        let owner = owner.winit_window()?;
+        let handle = owner.window_handle().ok()?;
+        let (anchor, position, bounds, adjustment) = match self.anchor {
+            PopupAnchor::Point(point) => (
+                WindowAnchor::TopLeft,
+                LogicalPosition::new(point.x, point.y),
+                LogicalSize::new(1.0, 1.0),
+                WindowConstraintAdjustment::all(),
+            ),
+            PopupAnchor::MenuItem { row, .. } => {
+                // Flip around the full parent menu, so either side leaves the row visible.
+                let parent = owner.surface_size().to_logical::<f64>(owner.scale_factor());
+                (
+                    WindowAnchor::TopRight,
+                    LogicalPosition::new(0.0, row.top() as f64),
+                    LogicalSize::new(parent.width, row.height() as f64),
+                    WindowConstraintAdjustment::FLIP_X
+                        | WindowConstraintAdjustment::SLIDE_Y
+                        | WindowConstraintAdjustment::RESIZE_Y,
+                )
+            }
+        };
+        let attributes = attributes
+            .with_window_type(WindowType::Popup)
+            .with_active(!hover)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_surface_size(LogicalSize::new(size.width, size.height))
+            .with_positioner(WindowPositioner::new(
+                anchor,
+                (position.into(), bounds.into()),
+                LogicalPosition::new(0.0, 0.0).into(),
+                WindowGravity::BottomRight,
+                adjustment,
+            ));
+        // SAFETY: The owner is a live window on this event loop and stays alive through creation.
+        let attributes = unsafe { attributes.with_parent_window(Some(handle.as_raw())) };
+        event_loop
+            .create_window(attributes)
+            .inspect_err(|error| warn!("Cannot open popup: {error}"))
+            .ok()
+    }
 }
 
 impl WeakWindow {
@@ -138,6 +222,13 @@ pub struct WindowInternal {
     /// Per-device pointer capture status.
     pub(crate) pointer_capture: Rc<RefCell<PointerCapture>>,
     advanced_window_fn: Option<WindowConstructor>,
+    /// None if a normal window or a Popup if this window is a popup.
+    popup: Option<Popup>,
+    /// All the child popup windows.
+    popups: SmallVec<[WeakWindow; 1]>,
+    pub(super) active_menu: Option<WeakWindow>,
+    menu_focus_lost: bool,
+    pub(crate) close_requested: bool,
     /// The window title.
     title: Option<String>,
     /// The type of renderer to use.
@@ -306,6 +397,40 @@ impl Window {
         Window { inner }
     }
 
+    /// Creates a native popup with its own element tree and the owner's renderer type.
+    /// Position is relative to the owner's content area. Both position and size use logical pixels.
+    /// The popup closes with its owner or when [`Window::close`] is called.
+    ///
+    /// Native popups are available on Windows, macOS and Wayland. On unsupported
+    /// backends the popup is discarded when the event loop tries to open it.
+    pub fn new_popup(owner: &Window, position: Point, size: Size<f32>) -> Self {
+        Self::popup(owner, PopupAnchor::Point(position), PopupContent::Fixed(size))
+    }
+
+    pub(super) fn popup(owner: &Window, anchor: PopupAnchor, content: PopupContent) -> Self {
+        let window = Self::new_with_renderer("Popup", owner.inner.borrow().renderer_type);
+        {
+            let mut inner = window.inner.borrow_mut();
+            match &content {
+                PopupContent::Fixed(size) => inner.window_size = *size,
+                PopupContent::ContextMenu(menu) => inner.push(menu.as_dyn_element()),
+            }
+            inner.popup = Some(Popup {
+                owner: owner.downgrade(),
+                anchor,
+                content,
+                return_focus: None,
+                activate: false,
+            });
+        }
+        owner.inner.borrow_mut().popups.push(window.downgrade());
+        window
+    }
+
+    pub(crate) fn popups(&self) -> Ref<'_, [WeakWindow]> {
+        Ref::map(self.inner.borrow(), WindowInternal::popups)
+    }
+
     pub fn screenshot(&self) -> Screenshot {
         #[cfg(target_arch = "wasm32")]
         {
@@ -327,8 +452,50 @@ impl Window {
         }
     }
 
+    /// Requests that the window and its native popups close on the next event loop pass.
     pub fn close(&self) {
-        //self.inner.borrow_mut().close();
+        let mut inner = self.inner.borrow_mut();
+        inner.close_requested = true;
+        if let Some(window) = &inner.winit_window {
+            window.request_redraw();
+        }
+    }
+
+    pub(crate) fn should_close(&self) -> bool {
+        let window = self.inner.borrow();
+        window.close_requested || window.menu_focus_lost
+    }
+
+    fn menu_root(&self) -> Window {
+        let mut window = self.clone();
+        while let Some(parent) = { window.inner.borrow().parent_menu_window() } {
+            window = parent;
+        }
+        window
+    }
+
+    pub(super) fn close_menu_chain(&self) {
+        self.menu_root().close();
+    }
+
+    // Moving native focus can synchronously re-enter winit. Wait until the
+    // accessibility action and its queued click have finished dispatching.
+    pub(crate) fn restore_menu_owner_focus(&self) {
+        let owner = {
+            let window = self.inner.borrow();
+            if window.popup_menu().is_none() || window.menu_focus_lost {
+                return;
+            }
+            window.popup.as_ref().and_then(|popup| popup.owner.upgrade())
+        };
+        if let Some(owner) = owner.and_then(|owner| owner.winit_window())
+            && std::iter::successors(Some(self.clone()), |window| {
+                window.inner.borrow().active_menu.as_ref().and_then(WeakWindow::upgrade)
+            })
+            .any(|menu| menu.winit_window().is_some_and(|window| window.has_focus()))
+        {
+            owner.focus_window();
+        }
     }
 
     pub(crate) fn wait_for_render(&self) {
@@ -387,6 +554,11 @@ impl Window {
     }
 
     pub(crate) fn on_about_to_wait(&self) {
+        let activate = self.inner.borrow_mut().popup.as_mut()
+            .is_some_and(|popup| std::mem::take(&mut popup.activate));
+        if activate && let Some(window) = self.winit_window() {
+            window.focus_window();
+        }
         self.poll_completed_frames();
         self.inner.borrow().schedule_redraw();
     }
@@ -424,6 +596,21 @@ impl Window {
         self.inner
             .borrow_mut()
             .create(craft_app, event_loop, Rc::downgrade(&self.inner));
+        // A button takes focus after its click handler, so focus the menu once the popup opens.
+        let mut window = self.inner.borrow_mut();
+        if !window.close_requested
+            && let Some(popup) = &mut window.popup
+            && let PopupContent::ContextMenu(menu) = &popup.content
+        {
+            popup.return_focus = FOCUS.with_borrow(Clone::clone);
+            if matches!(popup.anchor, PopupAnchor::MenuItem { hover: true, .. }) {
+                // The parent row keeps focus until the user enters the submenu.
+                return;
+            }
+            let menu = menu.clone();
+            drop(window);
+            menu.focus_first_item();
+        }
     }
 
     /// Called when the window scale factor changes.
@@ -436,6 +623,11 @@ impl Window {
         if !focused {
             self.inner.borrow_mut().event_dispatcher.on_focus_lost();
         }
+        if self.inner.borrow().popup_menu().is_some() {
+            // Windows sends focus loss before the submenu gains focus on mouse-down.
+            // Resolve the whole menu's focus at the end of the event loop pass.
+            self.menu_root().inner.borrow_mut().menu_focus_lost = !focused;
+        }
         self.inner.borrow().on_focused(focused);
     }
 
@@ -443,9 +635,13 @@ impl Window {
     pub fn dispatch_event(&self, mut event: EventKind, text_context: &mut TextContext) -> bool {
         let mut navigation_target = None;
         match &event {
-            EventKind::PointerDown(button) | EventKind::PointerUp(button) => {
+            EventKind::PointerDown(button) => {
+                if self.inner.borrow().popup_menu().is_none() {
+                    ContextMenu::dismiss(self);
+                }
                 self.set_mouse_position(Some(button.position));
             }
+            EventKind::PointerUp(button) => self.set_mouse_position(Some(button.position)),
             EventKind::PointerMoved(moved) => self.set_mouse_position(Some(moved.current.logical_point())),
             EventKind::PointerScroll(scroll) if self.inner.borrow_mut().maybe_zoom(scroll) => return true,
             EventKind::KeyDown(key) | EventKind::KeyUp(key) => {
@@ -653,6 +849,11 @@ impl WindowInternal {
                 render_buffers: Arc::new(RenderBuffers::new()),
                 access_tree: access_tree.clone(),
                 advanced_window_fn: f.map(|f| Box::new(f) as WindowConstructor),
+                popup: None,
+                popups: SmallVec::new(),
+                active_menu: None,
+                menu_focus_lost: false,
+                close_requested: false,
                 title: title.map(|title| title.to_string()),
                 renderer_type,
                 pointer_capture: Default::default(),
@@ -698,6 +899,9 @@ impl WindowInternal {
 
     /// Request the window to be redrawn.
     pub fn request_redraw(&self) {
+        if self.close_requested {
+            return;
+        }
         self.redraw_requested.set(true);
         self.schedule_redraw();
     }
@@ -1039,6 +1243,20 @@ impl WindowInternal {
         event_loop: Option<&dyn ActiveEventLoop>,
         window: Weak<RefCell<Self>>,
     ) {
+        if self.popup.as_ref().is_some_and(|popup| {
+            popup.owner.upgrade().is_none_or(|owner| owner.inner.borrow().close_requested)
+        }) {
+            self.close_requested = true;
+        }
+        if self.close_requested {
+            return;
+        }
+        if let Some(popup) = &self.popup {
+            self.window_size = match &popup.content {
+                PopupContent::Fixed(size) => *size,
+                PopupContent::ContextMenu(menu) => menu.measure(craft_app),
+            };
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.render_runtime = Some(craft_app.runtime.handle());
@@ -1053,24 +1271,35 @@ impl WindowInternal {
                 let window_attributes = WindowAttributes::default()
                     .with_title(self.title.as_ref().unwrap())
                     .with_visible(false);
-                #[cfg(target_arch = "wasm32")]
-                let window_attributes = {
-                    let canvas = web_sys::window()
-                        .unwrap()
-                        .document()
-                        .unwrap()
-                        .get_element_by_id("canvas")
-                        .unwrap()
-                        .dyn_into::<web_sys::HtmlCanvasElement>()
-                        .unwrap();
 
-                    window_attributes
-                        .with_platform_attributes(Box::new(WindowAttributesWeb::default().with_canvas(Some(canvas))))
-                };
+                if let Some(popup) = &self.popup {
+                    let Some(window) = popup.create(event_loop, window_attributes, self.window_size) else {
+                        self.close_requested = true;
+                        return;
+                    };
+                    let size = window.surface_size();
+                    self.window_size = Size::new(size.width as f32, size.height as f32);
+                    window
+                } else {
+                    #[cfg(target_arch = "wasm32")]
+                    let window_attributes = {
+                        let canvas = web_sys::window()
+                            .unwrap()
+                            .document()
+                            .unwrap()
+                            .get_element_by_id("canvas")
+                            .unwrap()
+                            .dyn_into::<web_sys::HtmlCanvasElement>()
+                            .unwrap();
 
-                event_loop
-                    .create_window(window_attributes)
-                    .expect("Failed to create window")
+                        window_attributes
+                            .with_platform_attributes(Box::new(WindowAttributesWeb::default().with_canvas(Some(canvas))))
+                    };
+
+                    event_loop
+                        .create_window(window_attributes)
+                        .expect("Failed to create window")
+                }
             });
             self.redraw_scheduled.set(false);
             self.winit_window = Some(winit_window.clone());
@@ -1128,6 +1357,12 @@ impl WindowInternal {
             }
 
             winit_window.set_visible(true);
+            // Windows UI Automation already announces MenuOpened for the native
+            // popup. Raising it here too announces the same menu twice.
+            #[cfg(not(target_os = "windows"))]
+            if let Some(menu) = self.popup_menu() {
+                menu.notify_visibility_changed(true);
+            }
         } else if !self.headless {
             self.headless = true;
             let renderer =
@@ -1411,12 +1646,88 @@ impl WindowInternal {
         delta
     }
 
+    fn popups(&self) -> &[WeakWindow] {
+        &self.popups
+    }
+
+    pub(super) fn popup_menu(&self) -> Option<&ContextMenu> {
+        match &self.popup.as_ref()?.content {
+            PopupContent::ContextMenu(menu) => Some(menu),
+            PopupContent::Fixed(_) => None,
+        }
+    }
+
+    pub(super) fn activate_submenu(&mut self) {
+        if let Some(popup) = &mut self.popup
+            && let PopupAnchor::MenuItem { hover, .. } = &mut popup.anchor
+            && std::mem::take(hover)
+        {
+            popup.activate = true;
+            self.request_redraw();
+        }
+    }
+
+    pub(super) fn parent_menu_window(&self) -> Option<Window> {
+        let owner = self.popup.as_ref()?.owner.upgrade()?;
+        owner.inner.borrow().popup_menu()?;
+        Some(owner)
+    }
+
+    pub(super) fn detach_menu(&mut self) {
+        let Some(menu) = self.popup_menu() else { return };
+        if self.element_data.children.is_empty() {
+            return;
+        }
+        if self.winit_window.is_some() {
+            menu.notify_visibility_changed(false);
+        }
+        self.remove_all_children();
+        let popup = self.popup.as_ref().unwrap();
+        if let PopupAnchor::MenuItem { key, .. } = popup.anchor
+            && self.access_tree.get_node(key).is_some_and(|node| node.expanded() == ExpandCollapseState::Expanded)
+        {
+            self.access_tree.set_expanded(key, ExpandCollapseState::Collapsed);
+        }
+        // Removing the focused row clears FOCUS. Don't steal it back from an outside click.
+        if FOCUS.with_borrow(Option::is_none)
+            && let Some(target) = popup.return_focus.as_ref().and_then(Weak::upgrade)
+            && let Some(owner) = popup.owner.upgrade()
+            && !owner.should_close()
+            && let Ok(mut target) = target.try_borrow_mut()
+            && target.element_data().window.as_ref().is_some_and(|window| window.ptr_eq(&popup.owner.inner))
+            && target.is_visible()
+            && let Some(key) = target.element_data().access_key
+            && self.access_tree.get_node(key).is_some_and(|node| node.enabled())
+        {
+            target.focus();
+        }
+    }
+
     pub fn close_internal(&mut self) {
+        self.close_requested = true;
+        self.detach_menu();
+        if let Some(owner) = self.popup.as_ref().and_then(|popup| popup.owner.upgrade())
+            && let Some(window) = &self.element_data.window
+        {
+            let mut owner = owner.inner.borrow_mut();
+            owner.popups.retain(|popup| !popup.inner.ptr_eq(window));
+            if owner.active_menu.as_ref().is_some_and(|menu| menu.inner.ptr_eq(window)) {
+                owner.active_menu = None;
+            }
+        }
+        self.redraw_requested.set(false);
         self.animation_timer = None;
+        if self.winit_window.is_some()
+            && let Some(root) = self.element_data.access_root
+        {
+            // Release the accessibility tree's native window even if a Window clone survives.
+            self.access_tree.detach_node(root);
+        }
         self.renderer_proxy.disconnect();
+        // Unblock a render worker waiting for presentation after we stop polling this window.
+        self.completed_frames = None;
         cfg_select! {
             not(target_arch = "wasm32") => {
-                self.completed_frames.take();
                 self.render_runtime = None;
                 self.sender.send(RenderMessage::Close).ok();
             }

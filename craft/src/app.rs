@@ -21,7 +21,7 @@ use winit::event_loop::ActiveEventLoop;
 use crate::CraftOptions;
 use crate::accessibility::ACCESS_TREE;
 use crate::elements::{DynElement, ElementIdMap, ElementInternals, Window, set_focus_outline_visible};
-use crate::events::{DeviceId, Event, EventKind, ImeEvent, KeyboardEvent, PointerButtonEvent, PointerId, PointerLeaveEvent, PointerMovedEvent, PointerScrollEvent, PointerState};
+use crate::events::{ContextRequestedEvent, DeviceId, Event, EventKind, ImeEvent, KeyboardEvent, PointerButtonEvent, PointerId, PointerLeaveEvent, PointerMovedEvent, PointerScrollEvent, PointerState};
 use crate::layout::GummyTree;
 use crate::text::text_context::TextContext;
 use crate::window_manager::WindowManager;
@@ -129,8 +129,14 @@ impl App {
                     state == ElementState::Released,
                 );
             }
+            WindowEvent::ContextMenuRequested { position, .. } => {
+                let position = position
+                    .map(|point| PointerState::new(point, window.effective_scale_factor()).logical_point());
+                let request = ContextRequestedEvent::new(DynElement::new(window.inner.clone()), position);
+                self.dispatch_event(&window, EventKind::ContextRequested(request));
+            }
             WindowEvent::MouseWheel { delta, device_id, .. } => self.on_mouse_wheel(window, device_id, delta),
-            WindowEvent::CloseRequested => self.close_window(&window),
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.close_window(&window),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.on_scale_factor_changed(window, scale_factor);
             }
@@ -236,15 +242,18 @@ impl App {
         }
 
         crate::theme::global::flush();
-        for window in &windows {
-            window.on_about_to_wait();
-        }
-
-        // Ensure windows registered during this pass get created even in ControlFlow::Wait.
         if let Some(event_loop) = event_loop
             && WINDOW_MANAGER.with_borrow(|manager| manager.len() > windows.len())
         {
             event_loop.create_proxy().wake_up();
+        }
+        for window in windows.iter().rev() {
+            if window.should_close() {
+                window.restore_menu_owner_focus();
+                self.close_window(window);
+            } else {
+                window.on_about_to_wait();
+            }
         }
     }
 

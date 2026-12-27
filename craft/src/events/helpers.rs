@@ -85,6 +85,7 @@ pub(super) fn call_user_event_handlers(event: &mut EventKind, capturing: bool) {
             (EventKind::PointerEnter(event), EventCallbackKind::PointerEnter(handler)) => handler(event),
             (EventKind::PointerLeave(event), EventCallbackKind::PointerLeave(handler)) => handler(event),
             (EventKind::Click(event), EventCallbackKind::Click(handler)) => handler(event),
+            (EventKind::ContextRequested(event), EventCallbackKind::ContextRequested(handler)) => handler(event),
             (EventKind::Toggle(event), EventCallbackKind::Toggle(handler)) => handler(event),
             (EventKind::Custom(event), EventCallbackKind::Custom(handler)) => handler(event),
             (EventKind::Focus(event), EventCallbackKind::Focus(handler)) => handler(event),

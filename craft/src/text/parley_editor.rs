@@ -183,6 +183,14 @@ impl PlainEditor {
         }
     }
 
+    pub(crate) fn can_undo(&self) -> bool {
+        !self.undo_manager.undo_commands().is_empty()
+    }
+
+    pub(crate) fn can_redo(&self) -> bool {
+        !self.undo_manager.redo_commands().is_empty()
+    }
+
     pub fn undo(&mut self, font_cx: &mut FontContext, layout_cx: &mut LayoutContext<Brush>) -> bool {
         let command = self.undo_manager.undo_command();
         if command.is_none() {

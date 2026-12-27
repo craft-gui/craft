@@ -212,8 +212,9 @@ impl ElementInternals for CalendarInner {
     fn on_access_event(&mut self, event: issho::AccessEvent) -> Result<(), issho::IsshoError> {
         if matches!(event, issho::AccessEvent::UnSelect) {
             self.select_date(None);
+            return Ok(());
         }
-        Ok(())
+        self.element_data.on_access_event(event)
     }
 }
 

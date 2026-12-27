@@ -161,6 +161,9 @@ impl ElementInternals for DropdownItemInner {
     }
 
     fn on_access_event(&mut self, event: AccessEvent) -> Result<(), IsshoError> {
+        if matches!(event, AccessEvent::ShowContextMenu) {
+            return self.element_data.on_access_event(event);
+        }
         let Some(parent) = self.parent() else { return Ok(()) };
         let mut parent = parent.inner.borrow_mut();
         let Some(dropdown) = (&mut *parent as &mut dyn Any).downcast_mut::<DropdownInner>() else {

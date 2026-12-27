@@ -3,6 +3,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use gummy::{AvailableSpace, Size};
+use issho::{AccessEvent, IsshoError};
 
 use parley::{AlignmentOptions, ContentWidths, Selection};
 
@@ -20,6 +21,7 @@ use smol_str::{SmolStr, ToSmolStr};
 use crate::Role;
 use crate::elements::element_data::ElementData;
 use crate::elements::text_editor_state::parley_box_to_rect;
+use crate::elements::text_menu::{TextAction, show_text_menu, starts_selection};
 use crate::elements::traits::clone_element;
 use crate::elements::{AsElement, DynElement, Element, ElementInternals};
 use crate::events::{Event, EventKind, KeyboardEvent, PointerButton, PointerButtonEvent, PointerMovedEvent};
@@ -253,12 +255,34 @@ impl ElementInternals for TextInner {
         self.maybe_end_overlay(render_list);
     }
 
+    fn on_access_event(&mut self, event: AccessEvent) -> Result<(), IsshoError> {
+        if matches!(event, AccessEvent::ShowContextMenu) && self.selectable && !self.state.text.is_empty() {
+            return self.element_data.request_context_menu();
+        }
+        self.element_data.on_access_event(event)
+    }
+
     fn on_event(&mut self, event: &mut EventKind, _text_context: &mut TextContext) {
         if !self.selectable {
             return;
         }
         match event {
-            EventKind::PointerDown(event) if event.button == Some(PointerButton::Left) => {
+            EventKind::ContextRequested(request) if !self.state.text.is_empty() => {
+                let actions: &[TextAction] = if crate::clipboard::CAN_COPY {
+                    &[TextAction::Copy, TextAction::SelectAll]
+                } else {
+                    &[TextAction::SelectAll]
+                };
+                show_text_menu(self, request, actions);
+            }
+            EventKind::Custom(event) => match event.data::<TextAction>() {
+                Some(TextAction::Copy) => {
+                    self.copy_text();
+                }
+                Some(TextAction::SelectAll) => self.select_all(),
+                _ => {}
+            },
+            EventKind::PointerDown(event) if starts_selection(event, &self.element_data) => {
                 self.handle_pointer_down(event);
             }
             EventKind::PointerUp(event) if event.button == Some(PointerButton::Left) => {
@@ -541,6 +565,20 @@ impl TextInner {
         event.prevent_default();
     }
 
+    fn select_all(&mut self) {
+        let Some(layout) = &self.state.layout else { return };
+        self.state.selection = Selection::from_byte_index(layout, 0, Default::default())
+            .move_lines(layout, isize::MAX, true);
+        self.state.update_text_selection(&self.text_style.selection_brush);
+        self.request_window_redraw();
+    }
+
+    fn copy_text(&self) -> bool {
+        let range = self.state.selection.text_range();
+        let range = if range.is_empty() { 0..self.text().len() } else { range };
+        self.text().get(range).is_some_and(|text| crate::clipboard::copy(text.to_owned()))
+    }
+
     #[cfg(all(
         any(target_os = "windows", target_os = "macos", target_os = "linux"),
         feature = "clipboard"
@@ -552,16 +590,10 @@ impl TextInner {
             event.modifiers.control_key()
         };
         let is_c_key = matches!(&event.key, winit::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("c"));
-        let range = self.state.selection.text_range();
         let is_copy_key_combo = self.is_focused() && !event.is_composing && copy_modifier && is_c_key;
-        if is_copy_key_combo && !range.is_empty() {
-            let selected_text = self.state.text.get(range);
-            if let Some(text) = selected_text
-                && crate::clipboard::copy(text.to_owned())
-            {
-                event.prevent_default();
-                event.stop_propagation();
-            }
+        if is_copy_key_combo && !self.state.selection.is_collapsed() && self.copy_text() {
+            event.prevent_default();
+            event.stop_propagation();
         }
     }
 

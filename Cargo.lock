@@ -1010,8 +1010,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 [[package]]
 name = "dpi"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 
 [[package]]
 name = "drm"
@@ -2101,8 +2100,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 [[package]]
 name = "issho"
 version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cf35fa82f52f900266185246cc2b77b8c74971065bbbc015dfa76fe63056bbc"
+source = "git+https://github.com/craft-gui/issho.git?rev=4c4cb0fe34ee3d0d149e7df119a67cb0b1f5207d#4c4cb0fe34ee3d0d149e7df119a67cb0b1f5207d"
 dependencies = [
  "atspi-common",
  "hashbrown 0.17.1",
@@ -5666,8 +5664,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4938ff06c0263c48c176c3fae59b423eec860e4b69909748d6edca118208118"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "cfg_aliases",
@@ -5693,8 +5690,7 @@ dependencies = [
 [[package]]
 name = "winit-android"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f92811aba99b276b4ee7a6c72d22f6ee8b5de205eb4b8d2609c54c3b67f5ea24"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "android-activity",
  "bitflags 2.13.2",
@@ -5709,8 +5705,7 @@ dependencies = [
 [[package]]
 name = "winit-appkit"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18e314ba9c98d8cea057d594fc207fe3cfd8690e62a12e47882933b4d6de86ff"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "block2",
@@ -5732,8 +5727,7 @@ dependencies = [
 [[package]]
 name = "winit-common"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b41025a5bc0e9ccfbf5914007803522cd5a1d058c64861ef1837d31a406e61ed"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "block2",
  "dpi",
@@ -5751,8 +5745,7 @@ dependencies = [
 [[package]]
 name = "winit-core"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7b3c1dacf3fe98d1f23dee37818240febd024fb2b4e1f25317f5319ed9630bd"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "cursor-icon",
@@ -5766,8 +5759,7 @@ dependencies = [
 [[package]]
 name = "winit-orbital"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6379f50261b52ac039577455f9438d1499650af09c9d1f3f8aee51b73a61008a"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "dpi",
@@ -5783,8 +5775,7 @@ dependencies = [
 [[package]]
 name = "winit-uikit"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1554fea33c5d684b4006d2648510e0e28b84fd9ca2bc3f98532d7270f337c88d"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "block2",
@@ -5804,8 +5795,7 @@ dependencies = [
 [[package]]
 name = "winit-wayland"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f83fab1cac59c6d77f7bcbe5f5ec97d89f5bd9fcf3ad6fea1a05edc161a9328d"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "calloop",
@@ -5832,8 +5822,7 @@ dependencies = [
 [[package]]
 name = "winit-web"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e4b899cd77c58dcb7045030b88b37f0c6bbae028f85a535a214b7778249d01f"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "atomic-waker",
  "bitflags 2.13.2",
@@ -5855,8 +5844,7 @@ dependencies = [
 [[package]]
 name = "winit-win32"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c8924ba3b0511fd806238a77b92f01e634f35639f0a60d2077eb3cf588996da"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "cursor-icon",
@@ -5874,8 +5862,7 @@ dependencies = [
 [[package]]
 name = "winit-x11"
 version = "0.31.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c013e4f7f2bea71dac0a2267f0540135fd14311dded46c42d72b14a7d784049"
+source = "git+https://github.com/AustinMReppert/winit.git?rev=ab577771919a235f6a17254bc2ac63649b018301#ab577771919a235f6a17254bc2ac63649b018301"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",

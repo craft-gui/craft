@@ -1,21 +1,23 @@
 use std::cell::RefCell;
 use std::rc::Weak;
 
+use issho::{AccessEvent, IsshoError};
+
 use smallvec::SmallVec;
 
 use smol_str::SmolStr;
 
 use crate::Color;
 use crate::accessibility::CraftAccessTree;
-use crate::app::{ELEMENTS, GUMMY_TREE};
+use crate::app::{ELEMENTS, GUMMY_TREE, queue_event};
 use crate::elements::element_id::create_unique_element_id;
 use crate::elements::scrollable::{ScrollState, apply_scroll_layout};
-use crate::elements::{DynElement, ElementInternals, WindowInternal};
-use crate::events::EventCallback;
+use crate::elements::{ContextMenu, DynElement, ElementInternals, WindowInternal};
+use crate::events::{ContextRequestedEvent, EventCallback, EventCallbackKind, EventKind};
 use crate::geometry::TrblRectangle;
 use crate::layout::layout::Layout;
 use crate::layout::layout_context::LayoutContext;
-use crate::style::{Animation, Overflow, Style, Unit};
+use crate::style::{Animation, Display, Overflow, Style, Unit};
 use crate::theme::scope::ThemeScope;
 use crate::theme::ColorRole;
 
@@ -40,6 +42,9 @@ pub struct ElementData {
 
     /// The children of the element.
     pub(crate) children: Vec<DynElement>,
+
+    /// The element's context menu.
+    pub(crate) context_menu: Option<ContextMenu>,
 
     /// A user-defined id for the element.
     pub id: Option<SmolStr>,
@@ -96,6 +101,7 @@ impl ElementData {
             theme: ThemeScope::default(),
             layout: Layout::new(is_scrollable),
             children: Default::default(),
+            context_menu: None,
             id: None,
             internal_id: create_unique_element_id(),
             access_tree,
@@ -130,6 +136,34 @@ impl ElementData {
             self.layout.gummy_node_id = Some(node_id);
             gummy_tree.register_owner(node_id, self.internal_id, self.me.clone());
         });
+    }
+
+    /// Handle access actions shared by all elements.
+    pub(crate) fn on_access_event(&self, event: AccessEvent) -> Result<(), IsshoError> {
+        if matches!(event, AccessEvent::ShowContextMenu) {
+            let has_listener = self.event_callbacks.iter().any(|listener| {
+                matches!(listener.callback, EventCallbackKind::ContextRequested(_))
+            });
+            if self.context_menu.is_none() && !has_listener {
+                return Err(IsshoError::NoContextMenu);
+            }
+            return self.request_context_menu();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn request_context_menu(&self) -> Result<(), IsshoError> {
+        let key = self.access_key.ok_or(IsshoError::NoContextMenu)?;
+        if self.window.as_ref().and_then(Weak::upgrade).is_none()
+            || !self.style.get_visible()
+            || self.style.get_display() == Display::None
+            || self.access_tree.is_hidden(key)
+        {
+            return Err(IsshoError::NoContextMenu);
+        }
+        let target = self.me.upgrade().ok_or(IsshoError::MissingAccessNode(key))?;
+        queue_event(EventKind::ContextRequested(ContextRequestedEvent::new(DynElement::new(target), None)));
+        Ok(())
     }
 
     pub(crate) fn set_accessibility_role(&mut self, role: issho::Role) {

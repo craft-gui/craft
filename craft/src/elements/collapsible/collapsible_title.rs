@@ -153,7 +153,7 @@ impl ElementInternals for CollapsibleTitleInner {
                     }
                 });
             }
-            _ => {}
+            _ => return self.element_data.on_access_event(event),
         }
         Ok(())
     }

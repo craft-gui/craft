@@ -18,11 +18,13 @@ thread_local! {
     static REQUESTS: RefCell<VecDeque<Request>> = RefCell::default();
 }
 
+pub(crate) const CAN_COPY: bool = cfg!(all(
+    feature = "clipboard",
+    any(target_os = "windows", target_os = "macos", target_os = "linux")
+));
+
 pub(crate) fn copy(text: String) -> bool {
-    if !cfg!(all(
-        feature = "clipboard",
-        any(target_os = "windows", target_os = "macos", target_os = "linux")
-    )) {
+    if !CAN_COPY {
         return false;
     }
     REQUESTS.with_borrow_mut(|queue| queue.push_back(Request::Copy(text)));

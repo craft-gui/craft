@@ -3,7 +3,9 @@
 use std::cell::{Ref, RefCell};
 use std::rc::{Rc, Weak};
 
-use crate::elements::{AsElement, Element, ElementInternals};
+use issho::{AccessEvent, IsshoError, SelectionData};
+
+use crate::elements::{AsElement, Element, ElementInternals, scrollable, set_focus_outline_visible};
 
 #[derive(Clone)]
 pub struct DynElement {
@@ -63,5 +65,48 @@ impl DynElement {
 
     pub(crate) fn borrow(&self) -> Ref<'_, dyn ElementInternals> {
         self.inner.borrow()
+    }
+
+    pub(crate) fn dispatch_access_event(&self, event: AccessEvent) -> Result<(), IsshoError> {
+        if matches!(event, AccessEvent::UnSelect) {
+            // The selection owner can update this child while handling the event.
+            let owner = {
+                let target = self.borrow();
+                let data = target.element_data();
+                let tree = &data.access_tree;
+                let Some(key) = data.access_key else { return Ok(()) };
+                let node = tree.get_node(key).ok_or(IsshoError::MissingAccessNode(key))?;
+                if !matches!(node.selection_data(), Some(SelectionData::SelectionGroupItem(item)) if item.is_selected) {
+                    return Ok(());
+                }
+                std::iter::successors(tree.get_parent(key), |&parent| tree.get_parent(parent))
+                    .filter_map(|parent| tree.get_node(parent))
+                    .find(|node| matches!(node.selection_data(), Some(SelectionData::SelectionGroup(_))))
+                    .and_then(|node| node.context().and_then(Weak::upgrade))
+            };
+            if let Some(owner) = owner {
+                return owner.borrow_mut().on_access_event(event);
+            }
+        }
+
+        if matches!(event, AccessEvent::Focus) {
+            let target = self.borrow();
+            let data = target.element_data();
+            if !target.is_visible() || data.access_key.is_some_and(|key| data.access_tree.is_hidden(key)) {
+                return Ok(());
+            }
+            let focusable = target.is_keyboard_focusable();
+            // Restoring the outline can borrow this same element if it already has focus.
+            drop(target);
+            set_focus_outline_visible(true);
+            if focusable {
+                self.focus_element();
+                return Ok(());
+            }
+        }
+
+        let mut target = self.inner.borrow_mut();
+        scrollable::handle_accessibility_scroll_event(&mut *target, &event);
+        target.on_access_event(event)
     }
 }
