@@ -307,18 +307,25 @@ impl EventDispatcher {
             // Find the target and freeze the list, so the same set of elements are visited across sub event dispatches.
             let target = captured.unwrap_or_else(|| find_target(&root, mouse_position, &self.hit_test_targets));
             targets = freeze_target_list(target);
-        } else if let EventKind::ContextRequested(request) = event_kind
-            && request.position.is_some()
-        {
-            targets = freeze_target_list(find_target(&root, request.position, &self.hit_test_targets));
-        } else if (event_kind.is_keyboard_event() || matches!(event_kind, EventKind::ContextRequested(_)))
-            && let Some(focus) = FOCUS.with_borrow(|focus| focus.as_ref().and_then(Weak::upgrade))
-        {
-            let path = freeze_target_list(focus);
-            // A native context request belongs to the window that received it.
-            if event_kind.is_keyboard_event() || path.last().is_some_and(|node| Rc::ptr_eq(node, &root)) {
-                targets = path;
+        } else if let EventKind::ContextRequested(request) = event_kind {
+            if request.position.is_some() {
+                targets = freeze_target_list(find_target(&root, request.position, &self.hit_test_targets));
+            } else if let Some(focus) = FOCUS.with_borrow(|focus| focus.as_ref().and_then(Weak::upgrade)) {
+                let path = freeze_target_list(focus);
+                // A native context request belongs to the window that received it.
+                if path.last().is_some_and(|node| Rc::ptr_eq(node, &root)) {
+                    targets = path;
+                }
             }
+        } else if event_kind.is_keyboard_event() {
+            FOCUS.with(|f| {
+                let focus_ref = f.borrow();
+                if let Some(focus_ref) = focus_ref.clone()
+                    && let Some(focus) = focus_ref.upgrade()
+                {
+                    targets = freeze_target_list(focus);
+                }
+            });
         }
 
         if targets.is_empty() {
