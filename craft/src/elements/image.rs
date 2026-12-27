@@ -49,7 +49,6 @@ pub(crate) struct ImageInner {
     element_data: ElementData,
 }
 
-/// The resource can be replaced under the same ID, including by an image of the same size.
 #[derive(Clone, Default)]
 pub(super) struct ImageTexture {
     source: WeakArc<Resource>,
