@@ -5,7 +5,8 @@ use craft::ResourceId;
 use craft::elements::CodeEditor;
 use craft::elements::{
     AsElement, Audio, Button, Calendar, Checkbox, CheckboxGroup, Collapsible, CollapsibleTitle, Container, Dropdown,
-    DropdownItem, Image, Radio, RadioGroup, Slider, Text, TextArea, TextInput, TinyVg, Video, Window,
+    DropdownItem, Image, Radio, RadioGroup, Resizable, ResizableHandle, ResizablePanel, Slider, Text, TextArea,
+    TextInput, TinyVg, Video, Window,
 };
 
 use crate::Builder;
@@ -70,6 +71,18 @@ pub fn radio(active_value: std::rc::Rc<std::cell::RefCell<String>>, value: &str,
 
 pub fn radio_group(label: &str) -> Builder<RadioGroup> {
     Builder::new(RadioGroup::new(label))
+}
+
+pub fn resizable() -> Builder<Resizable> {
+    Builder::new(Resizable::new())
+}
+
+pub fn resizable_handle() -> Builder<ResizableHandle> {
+    Builder::new(ResizableHandle::new())
+}
+
+pub fn resizable_panel() -> Builder<ResizablePanel> {
+    Builder::new(ResizablePanel::new())
 }
 
 pub fn slider(thumb_size: f32) -> Builder<Slider> {

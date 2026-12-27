@@ -1,8 +1,9 @@
 use craft::elements::{
-    AsElement, Audio, Calendar, Collapsible, Dropdown, Element, Image, Radio, Slider, SliderDirection, Text, TextArea,
-    TextInput, TinyVg, Video,
+    AsElement, Audio, Calendar, Collapsible, Dropdown, Element, Image, Radio, Resizable, ResizableDirection,
+    ResizableHandle, ResizablePanel, Slider, SliderDirection, Text, TextArea, TextInput, TinyVg, Video,
 };
 use craft::events::CalendarDateSelectedEvent;
+use craft::style::Unit;
 use craft::text::RangedStyles;
 use craft::{Brush, Color, Gradient, ResourceId};
 
@@ -59,6 +60,30 @@ pub trait TextInputBuilder: ElementBuilder<Element = TextInput> {
     }
 }
 impl<B: ElementBuilder<Element = TextInput>> TextInputBuilder for B {}
+
+pub trait ResizableBuilder: ElementBuilder<Element = Resizable> {
+    fn direction(self, direction: ResizableDirection) -> Self {
+        self.element().set_direction(direction);
+        self
+    }
+}
+impl<B: ElementBuilder<Element = Resizable>> ResizableBuilder for B {}
+
+pub trait ResizableHandleBuilder: ElementBuilder<Element = ResizableHandle> {
+    fn grip(self, visible: bool) -> Self {
+        self.element().set_grip(visible);
+        self
+    }
+}
+impl<B: ElementBuilder<Element = ResizableHandle>> ResizableHandleBuilder for B {}
+
+pub trait ResizablePanelBuilder: ElementBuilder<Element = ResizablePanel> {
+    fn default_size(self, size: Unit) -> Self {
+        self.element().set_default_size(size);
+        self
+    }
+}
+impl<B: ElementBuilder<Element = ResizablePanel>> ResizablePanelBuilder for B {}
 
 pub trait SliderBuilder: ElementBuilder<Element = Slider> {
     fn accessibility_value_text_formatter(self, formatter: fn(f64, f64) -> String) -> Self {

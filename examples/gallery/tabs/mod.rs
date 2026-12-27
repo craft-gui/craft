@@ -19,6 +19,7 @@ mod image;
 mod multiple_windows;
 mod overlay;
 mod radio_buttons;
+mod resizable;
 mod scrollable;
 mod sliders;
 mod text;
@@ -82,6 +83,7 @@ pub(super) fn examples() -> impl IntoIterator<Item = GalleryExample> {
         GalleryExample::new("Radio Buttons", radio_buttons::RadioButtonsDemo::new()),
         GalleryExample::new("Checkboxes", checkboxes::CheckboxesDemo),
         GalleryExample::titled("Collapsible", collapsible::CollapsibleDemo),
+        GalleryExample::titled("Resizable", resizable::ResizableDemo),
         GalleryExample::new("Scrollable", scrollable::ScrollableDemo::new()),
         GalleryExample::new("Multiple Windows", multiple_windows::MultipleWindowsDemo),
     ]
