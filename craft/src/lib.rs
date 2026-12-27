@@ -9,9 +9,10 @@ pub use craft_primitives::{
     RadialGradientData, SweepGradientData, geometry, palette,
 };
 
-pub use craft_renderer::RendererType;
+pub use craft_renderer::{GpuError, RenderList, RendererProxy, RendererType, TextureFormat, TextureHandle, TextureId};
 
 pub use craft_resource_manager::ResourceId;
+pub use craft_resource_manager::image::ImageResource;
 
 pub use craft_runtime::{self, CraftRuntime};
 

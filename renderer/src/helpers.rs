@@ -9,7 +9,9 @@ use craft_primitives::geometry::{Point, Rectangle, TOLERANCE};
 use craft_primitives::gradient::{Extend, GradientKind, HueDirection};
 
 use vello_common::filter_effects::{Filter, FilterFunction};
-use vello_common::paint::PaintType;
+use vello_common::paint::{Image, ImageSource, PaintType};
+
+use winit_core::window::Window;
 
 use crate::Brush;
 use crate::render_command::{
@@ -17,6 +19,14 @@ use crate::render_command::{
     FillBezPathCmd, PushLayerCmd, StrokeBezPathCmd,
 };
 use crate::text_renderer_data::{TextRenderItem, TextRenderLine};
+
+pub(crate) fn pre_present_notify(window: &dyn Window) {
+    // Wayland needs this to schedule frame callbacks. On macOS even this no-op
+    // synchronously calls the main thread, which waits for us during resize.
+    if !cfg!(target_os = "macos") {
+        window.pre_present_notify();
+    }
+}
 
 fn brush_to_paint(rect: Rectangle, brush: &Brush) -> PaintType {
     match brush {
@@ -164,6 +174,34 @@ impl_vello_scene!(vello_gpu::Scene);
 pub(crate) fn draw_rect(scene: &mut impl VelloScene, cmd: &DrawRectCmd) {
     scene.set_brush(cmd.transform, brush_to_paint(cmd.rect, &cmd.brush));
     scene.draw_rect(&cmd.rect.to_kurbo(), None);
+}
+
+pub(crate) fn draw_texture(
+    scene: &mut impl VelloScene,
+    cmd: &crate::render_command::DrawTextureCmd,
+    image: ImageSource,
+) {
+    let mut paint = Image {
+        image,
+        sampler: Default::default(),
+    };
+    // Work in texture coordinates so a sprite needs no cropped copy. Nearest
+    // sampling keeps adjacent sprites out of magnified regions.
+    let source = if let Some(region) = cmd.source {
+        paint.sampler.quality = peniko::ImageQuality::Low;
+        region.to_kurbo()
+    } else {
+        Rect::new(0.0, 0.0, cmd.texture.width() as f64, cmd.texture.height() as f64)
+    };
+    let transform = cmd.transform
+        * Affine::translate((cmd.rect.x() as f64, cmd.rect.y() as f64))
+        * Affine::scale_non_uniform(
+            cmd.rect.width() as f64 / source.width(),
+            cmd.rect.height() as f64 / source.height(),
+        )
+        * Affine::translate((-source.x0, -source.y0));
+    scene.set_brush(transform, PaintType::Image(paint));
+    scene.draw_rect(&source, None);
 }
 
 pub(crate) fn draw_rect_outline(scene: &mut impl VelloScene, cmd: &DrawRectOutlineCmd) {

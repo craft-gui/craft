@@ -1,16 +1,13 @@
-pub mod image;
 mod presentation;
 mod render_context;
+mod texture;
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft_primitives::Color;
 use craft_primitives::geometry::Rectangle;
 
-use craft_resource_manager::ResourceManager;
-
-use vello_common::TextureId;
 use vello_common::reset::ResetOptions;
 
 use vello_gpu::{
@@ -25,15 +22,11 @@ use winit_core::window::Window;
 use crate::RenderCommand;
 use crate::helpers::{
     draw_box_shadow, draw_circle, draw_circle_outline, draw_filled_bez_path, draw_rect, draw_rect_outline,
-    draw_stroked_bez_path, draw_text, fill_glyphs, push_layer,
+    draw_stroked_bez_path, draw_text, fill_glyphs, pre_present_notify, push_layer,
 };
 use crate::redraw::request_redraw;
 use crate::render_list::RenderList;
 use crate::renderer::Renderer;
-use crate::resource_mapper::{RendererResourceId, ResourceMapper};
-#[cfg(feature = "video")]
-use crate::vello_gpu::image::draw_image_frame;
-use crate::vello_gpu::image::{draw_image, upload_image};
 use crate::vello_gpu::render_context::{RenderContext, RenderSurface, create_vello_renderer};
 
 const USE_WEBGL: bool = cfg!(all(not(windows), feature = "vello_gpu_renderer_webgl"));
@@ -69,14 +62,10 @@ pub struct VelloGpuRenderer {
     scene: Scene,
     surface_clear_color: Color,
 
-    resource_mapper: ResourceMapper,
-    resources_seen: HashSet<RendererResourceId>,
-
     window: Arc<dyn Window>,
 
     texture_bindings: TextureBindings,
-    #[cfg(feature = "video")]
-    frame_textures: Vec<TextureId>,
+    textures: HashMap<crate::TextureId, texture::GpuTexture>,
     presentation: presentation::WindowPresentation,
 }
 
@@ -125,53 +114,43 @@ impl Renderer for VelloGpuRenderer {
         crate::redraw::request_redraw(&self.window);
     }
 
-    fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<ResourceManager>, window: Rectangle) {
+    fn max_texture_dimension_2d(&self) -> u32 {
+        match &self.state {
+            RenderState::Active(state) => {
+                self.context.devices[state.surface.dev_id]
+                    .device
+                    .limits()
+                    .max_texture_dimension_2d
+            }
+            RenderState::Suspended => 0,
+        }
+    }
+
+    fn gpu_command(&mut self, command: crate::GpuCommand) {
+        if let RenderState::Active(state) = &self.state {
+            texture::gpu_command(
+                command,
+                &mut self.textures,
+                &mut self.texture_bindings,
+                &self.context.devices[state.surface.dev_id],
+            );
+        }
+    }
+
+    fn prepare(&mut self, render_list: &RenderList, window: Rectangle) {
         let render_state = match &mut self.state {
             RenderState::Active(state) => state,
             _ => panic!("!!!"),
         };
 
-        self.resources_seen.clear();
-        #[cfg(feature = "video")]
-        for id in self.frame_textures.drain(..) {
-            self.texture_bindings.remove(id);
-        }
-
-        // Get the RenderSurface (surface + config)
-        let surface = &render_state.surface;
-
-        let (_renderer, resources) = self.renderers[surface.dev_id].as_mut().unwrap();
-        let device_handle = &self.context.devices[surface.dev_id];
-
+        let (_, resources) = self.renderers[render_state.surface.dev_id].as_mut().unwrap();
         for command in render_list.commands() {
             match command {
                 RenderCommand::DrawCircle(cmd) => draw_circle(&mut self.scene, cmd),
                 RenderCommand::DrawCircleOutline(cmd) => draw_circle_outline(&mut self.scene, cmd),
                 RenderCommand::DrawRect(cmd) => draw_rect(&mut self.scene, cmd),
                 RenderCommand::DrawRectOutline(cmd) => draw_rect_outline(&mut self.scene, cmd),
-                RenderCommand::DrawImage(cmd) => {
-                    if let Some(resource_id) = upload_image(
-                        cmd,
-                        resource_manager.clone(),
-                        &mut self.resource_mapper,
-                        &mut self.texture_bindings,
-                        device_handle,
-                    ) {
-                        draw_image(cmd, &mut self.scene, resource_manager.clone(), resource_id);
-                    }
-
-                    // Track the resources used.
-                    if let Some(resource) = self.resource_mapper.get(&cmd.resource_id) {
-                        self.resources_seen.insert(resource);
-                    }
-                }
-                #[cfg(feature = "video")]
-                RenderCommand::DrawImageFrame(cmd) => {
-                    let id = TextureId(u64::MAX - self.frame_textures.len() as u64);
-                    if draw_image_frame(cmd, &mut self.scene, id, &mut self.texture_bindings, device_handle).is_some() {
-                        self.frame_textures.push(id);
-                    }
-                }
+                RenderCommand::DrawTexture(cmd) => texture::draw_texture(cmd, &mut self.scene, &self.textures),
                 RenderCommand::DrawText(cmd) => draw_text(&mut self.scene, cmd, &window, |scene, item| {
                     let run = scene.glyph_run(resources, &item.font);
                     fill_glyphs(run, item, cmd.use_glyph_cache).ok();
@@ -182,18 +161,6 @@ impl Renderer for VelloGpuRenderer {
                 RenderCommand::StrokeBezPath(cmd) => draw_stroked_bez_path(&mut self.scene, cmd),
                 RenderCommand::BoxShadowCmd(cmd) => draw_box_shadow(&mut self.scene, cmd),
             }
-        }
-
-        let has_unseen_resources = self
-            .resource_mapper
-            .get_all_renderer_resource_ids()
-            .any(|resource_id| !self.resources_seen.contains(resource_id));
-        if has_unseen_resources {
-            Self::delete_unseen_resources(
-                &mut self.resources_seen,
-                &mut self.texture_bindings,
-                &mut self.resource_mapper,
-            );
         }
     }
 
@@ -224,30 +191,24 @@ impl Renderer for VelloGpuRenderer {
         // Get the surface's texture
         let surface_texture = match surface.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
-            CurrentSurfaceTexture::Outdated => {
-                self.context.configure_surface(surface);
-                request_redraw(&self.window);
-                self.scene.reset();
-                return;
-            }
-            CurrentSurfaceTexture::Suboptimal(current_surface) => {
-                // We must drop the current surface before configuring a new one.
-                // This bug only happens on Cosmic currently: https://github.com/gfx-rs/wgpu/issues/9360
-                // https://github.com/gfx-rs/wgpu/blob/bfa9aff16046e7e248e58129369d4bffeeb33d8d/examples/standalone/02_hello_window/src/main.rs#L91
-                drop(current_surface);
-                self.context.configure_surface(surface);
-                request_redraw(&self.window);
-                self.scene.reset();
-                return;
-            }
-            CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Timeout => {
-                request_redraw(&self.window);
-                self.scene.reset();
-                return;
-            }
             CurrentSurfaceTexture::Lost => panic!("Surface was lost"),
             CurrentSurfaceTexture::Validation => {
                 panic!("Validation error getting surface")
+            }
+            unavailable => {
+                // Even a skipped frame must flush write_texture staging allocations.
+                device_handle.queue.submit([]);
+                if matches!(
+                    unavailable,
+                    CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_)
+                ) {
+                    // Drop the acquired surface before reconfiguring (wgpu #9360).
+                    drop(unavailable);
+                    self.context.configure_surface(surface);
+                }
+                request_redraw(&self.window);
+                self.scene.reset();
+                return;
             }
         };
 
@@ -281,15 +242,8 @@ impl Renderer for VelloGpuRenderer {
 
         device_handle.queue.submit([encoder.finish()]);
 
-        /*
-            This has to be called before present. Current only works on Wayland.
-            https://github.com/gfx-rs/wgpu/blob/bfa9aff16046e7e248e58129369d4bffeeb33d8d/examples/standalone/02_hello_window/src/main.rs#L144
-            It throttles the redraw event to the compositor refresh rate, but still allows for other events to be processed.
-            TODO: Don't call this when the F3 menu is enabled / VSync is off.
-        */
-        self.window.pre_present_notify();
-
         // Queue the texture to be presented on the surface
+        pre_present_notify(self.window.as_ref());
         self.presentation.present(&device_handle.queue, surface_texture);
 
         self.scene.reset();
@@ -310,12 +264,9 @@ impl VelloGpuRenderer {
             state: RenderState::Suspended,
             scene: Scene::new(width as u16, height as u16),
             surface_clear_color: Color::WHITE,
-            resource_mapper: ResourceMapper::new(),
-            resources_seen: HashSet::with_capacity(20),
             window: window.clone(),
             texture_bindings: Default::default(),
-            #[cfg(feature = "video")]
-            frame_textures: Vec::new(),
+            textures: HashMap::new(),
             presentation: Default::default(),
         };
 
@@ -348,22 +299,6 @@ impl VelloGpuRenderer {
         });
 
         vello_renderer
-    }
-
-    pub(crate) fn delete_unseen_resources(
-        resources_seen: &mut HashSet<RendererResourceId>,
-        texture_bindings: &mut TextureBindings,
-        resource_mapper: &mut ResourceMapper,
-    ) {
-        resource_mapper.resources.retain(|_key, value| {
-            if resources_seen.contains(value) {
-                true
-            } else {
-                texture_bindings.remove(TextureId(value.0));
-
-                false
-            }
-        });
     }
 }
 

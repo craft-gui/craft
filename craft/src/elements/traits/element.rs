@@ -18,6 +18,7 @@ use crate::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, Bo
 use crate::theme::{ColorRole, ShapeRole, TypographyRole, scope};
 
 pub trait Element: Clone + AsElement {
+
     /// Uses a Material background and provides its paired content color.
     fn set_background_role(&self, role: ColorRole) {
         self.with_mut(|element| {

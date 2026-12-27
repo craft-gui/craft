@@ -1,12 +1,9 @@
 pub use crate::screenshot::Screenshot;
 
 use std::any::Any;
-use std::sync::Arc;
 
 use craft_primitives::Color;
 use craft_primitives::geometry::Rectangle;
-
-use craft_resource_manager::ResourceManager;
 
 use crate::render_list::RenderList;
 
@@ -25,8 +22,14 @@ pub trait Renderer: Any {
     fn surface_set_clear_color(&mut self, color: Color);
 
     fn set_vsync(&mut self, _enabled: bool) {}
-    
-    fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<ResourceManager>, window: Rectangle);
+
+    fn max_texture_dimension_2d(&self) -> u32 {
+        u16::MAX.into()
+    }
+
+    fn gpu_command(&mut self, _command: crate::GpuCommand) {}
+
+    fn prepare(&mut self, render_list: &RenderList, window: Rectangle);
 
     fn submit(&mut self);
 

@@ -3,16 +3,12 @@ use std::sync::Arc;
 use craft_primitives::brush::Brush;
 use craft_primitives::geometry::{Affine, BezPath, Circle, Point, Rectangle, Shape};
 
-use craft_resource_manager::ResourceId;
-#[cfg(feature = "video")]
-use craft_resource_manager::image::ImageResource;
-
-#[cfg(feature = "video")]
-use crate::render_command::DrawImageFrameCmd;
-
-use crate::render_command::{BoxShadowCmd, DrawBoxShadow, DrawCircleCmd, DrawCircleOutlineCmd, DrawImageCmd, DrawRectCmd, DrawRectOutlineCmd, DrawTextCmd, FillBezPathCmd, PushLayerCmd, StrokeBezPathCmd};
+use crate::render_command::{
+    BoxShadowCmd, DrawBoxShadow, DrawCircleCmd, DrawCircleOutlineCmd, DrawRectCmd, DrawRectOutlineCmd, DrawTextCmd,
+    DrawTextureCmd, FillBezPathCmd, PushLayerCmd, StrokeBezPathCmd,
+};
 use crate::text_renderer_data::{TextRender, TextScroll};
-use crate::{HitTestTargets, RenderCommand, TargetItem};
+use crate::{HitTestTargets, RenderCommand, RendererProxy, TargetItem, TextureHandle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RenderLayer {
@@ -26,6 +22,8 @@ impl RenderLayer {
 }
 
 pub struct RenderList {
+    renderer: RendererProxy,
+    redraw_requested: bool,
     active_layer: RenderLayer,
     commands: [Vec<RenderCommand>; RenderLayer::COUNT],
     pub targets: HitTestTargets,
@@ -46,6 +44,8 @@ impl Default for RenderList {
 impl RenderList {
     pub fn new() -> Self {
         Self {
+            renderer: RendererProxy::default(),
+            redraw_requested: false,
             active_layer: RenderLayer::Normal,
             targets: HitTestTargets::default(),
             commands: Default::default(),
@@ -58,6 +58,7 @@ impl RenderList {
     }
 
     pub fn clear(&mut self) {
+        self.redraw_requested = false;
         self.targets.clear();
         for commands in &mut self.commands {
             commands.clear();
@@ -67,6 +68,24 @@ impl RenderList {
         self.clip_stack.clear();
         self.overlay_stack.clear();
         self.current_clip = self.cull;
+    }
+
+    pub fn renderer(&self) -> &RendererProxy {
+        &self.renderer
+    }
+    
+    /// Sets which render proxy to use.
+    pub fn set_renderer(&mut self, renderer: RendererProxy) {
+        assert!(self.commands.iter().all(Vec::is_empty));
+        self.renderer = renderer;
+    }
+    
+    pub fn request_redraw(&mut self) {
+        self.redraw_requested = true;
+    }
+
+    pub fn redraw_requested(&self) -> bool {
+        self.redraw_requested
     }
 
     #[inline(always)]
@@ -239,31 +258,32 @@ impl RenderList {
         }));
     }
 
-    #[inline(always)]
-    pub fn draw_image(&mut self, rect: Rectangle, resource_id: ResourceId) {
-        let transform = self.get_transform();
-        if self.culls_rect(rect) {
+    pub fn draw_texture(&mut self, texture: &TextureHandle, destination: Rectangle) {
+        self.record_texture(texture, destination, None);
+    }
+    
+    pub fn draw_texture_region(&mut self, texture: &TextureHandle, source: Rectangle, destination: Rectangle) {
+        if !(source.x() >= 0.0
+            && source.y() >= 0.0
+            && source.right() > source.left()
+            && source.bottom() > source.top()
+            && source.right() <= texture.width() as f32
+            && source.bottom() <= texture.height() as f32)
+        {
             return;
         }
-
-        self.record(RenderCommand::DrawImage(DrawImageCmd {
-            rect,
-            resource_id,
-            transform,
-        }));
+        self.record_texture(texture, destination, Some(source));
     }
 
-    #[cfg(feature = "video")]
-    pub fn draw_image_frame(&mut self, rect: Rectangle, image: &Arc<ImageResource>) {
-        let transform = self.get_transform();
-        if self.culls_rect(rect) {
+    fn record_texture(&mut self, texture: &TextureHandle, rect: Rectangle, source: Option<Rectangle>) {
+        if !self.renderer.owns(texture) || rect.width() == 0.0 || rect.height() == 0.0 || self.culls_rect(rect) {
             return;
         }
-
-        self.record(RenderCommand::DrawImageFrame(DrawImageFrameCmd {
+        self.record(RenderCommand::DrawTexture(DrawTextureCmd {
+            texture: texture.clone(),
             rect,
-            image: Arc::clone(image),
-            transform,
+            source,
+            transform: self.get_transform(),
         }));
     }
 

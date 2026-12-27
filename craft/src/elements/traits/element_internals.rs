@@ -1434,6 +1434,19 @@ pub trait ElementInternals: ElementData + Any + Drop {
         });
     }
 
+    /// Returns a proxy to the renderer, which we can send commands to.
+    /// In the future, this will be available via global functions, but currently
+    /// every window gets its own renderer, so we have to store the proxy
+    /// here for now.
+    fn renderer_proxy(&self) -> craft_renderer::RendererProxy {
+        self.element_data()
+            .window
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .and_then(|window| window.try_borrow().ok().map(|window| window.renderer_proxy.clone()))
+            .unwrap_or_default()
+    }
+
     /// Use the element's window to request a redraw.
     fn request_window_redraw(&self) {
         let Some(window_weak) = &self.element_data().window else {
