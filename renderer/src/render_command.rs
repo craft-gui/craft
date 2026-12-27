@@ -9,6 +9,7 @@ use craft_resource_manager::ResourceId;
 use craft_resource_manager::image::ImageResource;
 
 use crate::text_renderer_data::{TextRender, TextScroll};
+use crate::TextureHandle;
 
 #[derive(Clone)]
 pub enum RenderCommand {
@@ -17,6 +18,7 @@ pub enum RenderCommand {
     DrawRect(DrawRectCmd),
     DrawRectOutline(DrawRectOutlineCmd),
     DrawImage(DrawImageCmd),
+    DrawTexture(DrawTextureCmd),
     #[cfg(feature = "video")]
     DrawImageFrame(DrawImageFrameCmd),
     DrawText(DrawTextCmd),
@@ -61,6 +63,14 @@ pub struct DrawRectOutlineCmd {
 pub struct DrawImageCmd {
     pub rect: Rectangle,
     pub resource_id: ResourceId,
+    pub transform: Affine,
+}
+
+#[derive(Clone)]
+pub struct DrawTextureCmd {
+    pub texture: TextureHandle,
+    pub rect: Rectangle,
+    pub source: Option<Rectangle>,
     pub transform: Affine,
 }
 

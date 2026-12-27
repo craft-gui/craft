@@ -18,7 +18,7 @@ use craft_primitives::NonNegativeF32;
 use craft_primitives::geometry::{Point, Rectangle, Size};
 
 use craft_renderer::renderer::{Renderer, Screenshot};
-use craft_renderer::{RenderList, RendererType};
+use craft_renderer::{GpuError, RenderList, RendererProxy, RendererType};
 
 use craft_resource_manager::ResourceManager;
 
@@ -120,7 +120,8 @@ pub struct WindowInternal {
     /// The physical window size from winit.
     pub(crate) window_size: Size<f32>,
     #[cfg(target_arch = "wasm32")]
-    pub(crate) renderer: Option<Box<dyn Renderer + Send>>,
+    renderer: Option<Arc<std::sync::Mutex<Box<dyn Renderer + Send>>>>,
+    pub(crate) renderer_proxy: RendererProxy,
     /// A pool of `RenderList` that will be used to render frames.
     ///
     /// A layout/render pass while the previous frame is being prepared and presented so we need at least 2 render lists.
@@ -188,6 +189,7 @@ impl Element for Window {}
 
 impl Drop for WindowInternal {
     fn drop(&mut self) {
+        self.renderer_proxy.disconnect();
         ElementInternals::drop(self)
     }
 }
@@ -643,6 +645,7 @@ impl WindowInternal {
                 mouse_positon: None,
                 #[cfg(target_arch = "wasm32")]
                 renderer: None,
+                renderer_proxy: RendererProxy::default(),
                 winit_window: None,
                 headless: false,
                 redraw_requested: Cell::new(false),
@@ -887,7 +890,7 @@ impl WindowInternal {
         let enabled = !self.perf_stats.is_enabled();
         #[cfg(target_arch = "wasm32")]
         if let Some(renderer) = &mut self.renderer {
-            renderer.set_vsync(enabled);
+            renderer.lock().unwrap().set_vsync(enabled);
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.sender.send(RenderMessage::SetVsync(enabled)).ok();
@@ -922,10 +925,45 @@ impl WindowInternal {
         self.request_redraw();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn install_renderer(&mut self, renderer: Box<dyn Renderer + Send>, resources: Arc<ResourceManager>) {
+        self.renderer_proxy.disconnect();
+        let limit = renderer.max_texture_dimension_2d();
+        self.sender
+            .send(RenderMessage::SetRenderer(renderer))
+            .expect("render worker stopped");
+        self.sender
+            .send(RenderMessage::SetResourceManager(resources))
+            .expect("render worker stopped");
+        let sender = self.sender.downgrade();
+        self.renderer_proxy = RendererProxy::new(limit, move |command| {
+            sender
+                .upgrade()
+                .ok_or(GpuError::RendererUnavailable)?
+                .send(RenderMessage::Gpu(command))
+                .map_err(|_| GpuError::RendererUnavailable)
+        });
+    }
+
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn on_renderer_created(&mut self, mut renderer: Box<dyn Renderer + Send>, new_size: Size<f32>) {
+    fn install_renderer(&mut self, mut renderer: Box<dyn Renderer + Send>) {
+        self.renderer_proxy.disconnect();
+        let limit = renderer.max_texture_dimension_2d();
         renderer.surface_set_clear_color(Color::WHITE);
+        // Web rendering is synchronous. We need to keep the uploads on the same thread.
+        let renderer = Arc::new(std::sync::Mutex::new(renderer));
+        let weak = Arc::downgrade(&renderer);
+        self.renderer_proxy = RendererProxy::new(limit, move |command| {
+            let renderer = weak.upgrade().ok_or(GpuError::RendererUnavailable)?;
+            renderer.lock().unwrap().gpu_command(command);
+            Ok(())
+        });
         self.renderer = Some(renderer);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn on_renderer_created(&mut self, renderer: Box<dyn Renderer + Send>, new_size: Size<f32>) {
+        self.install_renderer(renderer);
         if self.window_size.width != new_size.width || self.window_size.height != new_size.height {
             GUMMY_TREE.with_borrow_mut(|gummy_tree| {
                 gummy_tree.mark_dirty(self.element_data.layout.gummy_node_id.unwrap());
@@ -939,7 +977,10 @@ impl WindowInternal {
     fn resize_renderer_surface(&mut self) {
         #[cfg(target_arch = "wasm32")]
         if let Some(renderer) = &mut self.renderer {
-            renderer.resize_surface(self.window_size.width.max(1.0), self.window_size.height.max(1.0));
+            renderer
+                .lock()
+                .unwrap()
+                .resize_surface(self.window_size.width.max(1.0), self.window_size.height.max(1.0));
         }
     }
 
@@ -973,7 +1014,7 @@ impl WindowInternal {
             return;
         }
 
-        let Some(buffer) = self.render_buffers.acquire() else {
+        let Some(buffer) = self.render_buffers.acquire(&self.renderer_proxy) else {
             self.redraw_requested.set(true);
             return;
         };
@@ -1042,19 +1083,14 @@ impl WindowInternal {
             let renderer_type = self.renderer_type;
             cfg_select! {
                 not(target_arch = "wasm32") => {
-                    let resource_manager = craft_app.resource_manager.clone();
-                    craft_app.runtime.borrow_tokio_runtime().block_on(async {
-                        self.sender
-                            .send(RenderMessage::SetEventLoopProxy(event_loop.create_proxy()))
-                            .expect("Failed to send event loop proxy to renderer thread.");
-                        let renderer: Box<dyn Renderer + Send> = renderer_type.create(winit_window.clone()).await;
-                        self.sender
-                            .send(RenderMessage::SetRenderer(renderer))
-                            .expect("Failed to send renderer to renderer thread.");
-                        self.sender
-                            .send(RenderMessage::SetResourceManager(resource_manager))
-                            .expect("Failed to send resource manager to renderer thread.");
-                    });
+                    self.sender
+                        .send(RenderMessage::SetEventLoopProxy(event_loop.create_proxy()))
+                        .expect("Failed to send event loop proxy to renderer thread.");
+                    let renderer = craft_app
+                        .runtime
+                        .borrow_tokio_runtime()
+                        .block_on(renderer_type.create(winit_window.clone()));
+                    self.install_renderer(renderer, craft_app.resource_manager.clone());
                 }
                 _ => {
                     let window_copy_2 = winit_window.clone();
@@ -1065,7 +1101,14 @@ impl WindowInternal {
                                 window_copy_2.surface_size().width as f32,
                                 window_copy_2.surface_size().height as f32,
                             );
-                            window.borrow_mut().on_renderer_created(renderer, size);
+                            let mut window = window.borrow_mut();
+                            if window
+                                .winit_window
+                                .as_ref()
+                                .is_some_and(|current| Arc::ptr_eq(current, &window_copy_2))
+                            {
+                                window.on_renderer_created(renderer, size);
+                            }
                         }
                         info!("Created renderer")
                     });
@@ -1094,16 +1137,9 @@ impl WindowInternal {
                 self.renderer_type
                     .create_headless(self.window_size.width, self.window_size.height);
             #[cfg(target_arch = "wasm32")]
-            {
-                self.renderer = Some(renderer);
-                self.renderer.as_mut().unwrap().surface_set_clear_color(Color::WHITE);
-            }
+            self.install_renderer(renderer);
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                let resources = craft_app.resource_manager.clone();
-                self.sender.send(RenderMessage::SetRenderer(renderer)).expect("render worker stopped");
-                self.sender.send(RenderMessage::SetResourceManager(resources)).expect("render worker stopped");
-            }
+            self.install_renderer(renderer, craft_app.resource_manager.clone());
             self.resize_renderer_surface();
             self.render_frame(craft_app);
         }
@@ -1309,6 +1345,7 @@ impl WindowInternal {
         let debug_overlay = debug_overlay_start.elapsed();
 
         self.event_dispatcher.take_renderer_hit_test_targets(&mut render_list.targets);
+        let redraw_requested = render_list.redraw_requested();
         let frame = FrameStats {
             start: frame_start,
             total: Duration::ZERO,
@@ -1324,13 +1361,20 @@ impl WindowInternal {
         #[cfg(target_arch = "wasm32")]
         {
             let mut frame = frame;
-            let renderer = self.renderer.as_mut().expect("renderer is not initialized");
+            let mut renderer = self
+                .renderer
+                .as_ref()
+                .expect("renderer is not initialized")
+                .lock()
+                .unwrap();
             let window = surface_rect(renderer.as_ref());
             let start = Instant::now();
             renderer.prepare(&mut render_list, resource_manager, window);
             let prepare = start.elapsed();
             let start = Instant::now();
             renderer.submit();
+            drop(renderer);
+            self.renderer_proxy.frame_submitted();
             frame.finish_render(prepare, start.elapsed());
             self.perf_stats.update_stats(frame.total, frame.layout, frame.render);
             self.render_buffers.recycle(buffer_index, render_list);
@@ -1346,17 +1390,24 @@ impl WindowInternal {
                 self.sender.send(RenderMessage::DoRender(buffer_index, render_list, frame, size))
             {
                 self.render_buffers.recycle(index, list);
+            } else {
+                self.renderer_proxy.frame_submitted();
             }
         }
 
-        if self.perf_stats.is_enabled() {
+        if redraw_requested || self.perf_stats.is_enabled() {
             self.request_redraw();
         }
     }
 
     #[cfg(target_arch = "wasm32")]
     fn screenshot(&mut self) -> Screenshot {
-        self.renderer.as_ref().expect("window must be created before taking a screenshot").screenshot()
+        self.renderer
+            .as_ref()
+            .expect("window must be created before taking a screenshot")
+            .lock()
+            .unwrap()
+            .screenshot()
     }
 
     pub fn animation_delta(&mut self) -> Duration {
@@ -1368,8 +1419,11 @@ impl WindowInternal {
 
     pub fn close_internal(&mut self) {
         self.animation_timer = None;
+        self.renderer_proxy.disconnect();
         cfg_select! {
             not(target_arch = "wasm32") => {
+                self.completed_frames.take();
+                self.render_runtime = None;
                 self.sender.send(RenderMessage::Close).ok();
             }
             _ => self.renderer = None,
@@ -1401,6 +1455,11 @@ impl WindowInternal {
                         }
                         RenderMessage::SetResourceManager(new_resource_manager) => {
                             resource_manager = Some(new_resource_manager);
+                        }
+                        RenderMessage::Gpu(command) => {
+                            if let Some(renderer) = &mut renderer {
+                                renderer.gpu_command(command);
+                            }
                         }
                         RenderMessage::SetVsync(enabled) => {
                             if let Some(renderer) = &mut renderer {

@@ -2,7 +2,7 @@ pub mod image;
 mod presentation;
 mod render_context;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use craft_primitives::Color;
@@ -75,6 +75,7 @@ pub struct VelloGpuRenderer {
     window: Arc<dyn Window>,
 
     texture_bindings: TextureBindings,
+    textures: HashMap<crate::TextureId, image::GpuTexture>,
     #[cfg(feature = "video")]
     frame_textures: Vec<TextureId>,
     presentation: presentation::WindowPresentation,
@@ -125,6 +126,29 @@ impl Renderer for VelloGpuRenderer {
         crate::redraw::request_redraw(&self.window);
     }
 
+    fn max_texture_dimension_2d(&self) -> u32 {
+        match &self.state {
+            RenderState::Active(state) => {
+                self.context.devices[state.surface.dev_id]
+                    .device
+                    .limits()
+                    .max_texture_dimension_2d
+            }
+            RenderState::Suspended => 0,
+        }
+    }
+
+    fn gpu_command(&mut self, command: crate::GpuCommand) {
+        if let RenderState::Active(state) = &self.state {
+            image::gpu_command(
+                command,
+                &mut self.textures,
+                &mut self.texture_bindings,
+                &self.context.devices[state.surface.dev_id],
+            );
+        }
+    }
+
     fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<ResourceManager>, window: Rectangle) {
         let render_state = match &mut self.state {
             RenderState::Active(state) => state,
@@ -165,9 +189,10 @@ impl Renderer for VelloGpuRenderer {
                         self.resources_seen.insert(resource);
                     }
                 }
+                RenderCommand::DrawTexture(cmd) => image::draw_texture(cmd, &mut self.scene, &self.textures),
                 #[cfg(feature = "video")]
                 RenderCommand::DrawImageFrame(cmd) => {
-                    let id = TextureId(u64::MAX - self.frame_textures.len() as u64);
+                    let id = TextureId(crate::TextureId::allocate().0);
                     if draw_image_frame(cmd, &mut self.scene, id, &mut self.texture_bindings, device_handle).is_some() {
                         self.frame_textures.push(id);
                     }
@@ -224,30 +249,24 @@ impl Renderer for VelloGpuRenderer {
         // Get the surface's texture
         let surface_texture = match surface.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
-            CurrentSurfaceTexture::Outdated => {
-                self.context.configure_surface(surface);
-                request_redraw(&self.window);
-                self.scene.reset();
-                return;
-            }
-            CurrentSurfaceTexture::Suboptimal(current_surface) => {
-                // We must drop the current surface before configuring a new one.
-                // This bug only happens on Cosmic currently: https://github.com/gfx-rs/wgpu/issues/9360
-                // https://github.com/gfx-rs/wgpu/blob/bfa9aff16046e7e248e58129369d4bffeeb33d8d/examples/standalone/02_hello_window/src/main.rs#L91
-                drop(current_surface);
-                self.context.configure_surface(surface);
-                request_redraw(&self.window);
-                self.scene.reset();
-                return;
-            }
-            CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Timeout => {
-                request_redraw(&self.window);
-                self.scene.reset();
-                return;
-            }
             CurrentSurfaceTexture::Lost => panic!("Surface was lost"),
             CurrentSurfaceTexture::Validation => {
                 panic!("Validation error getting surface")
+            }
+            unavailable => {
+                // Even a skipped frame must flush write_texture staging allocations.
+                device_handle.queue.submit([]);
+                if matches!(
+                    unavailable,
+                    CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_)
+                ) {
+                    // Drop the acquired surface before reconfiguring (wgpu #9360).
+                    drop(unavailable);
+                    self.context.configure_surface(surface);
+                }
+                request_redraw(&self.window);
+                self.scene.reset();
+                return;
             }
         };
 
@@ -314,6 +333,7 @@ impl VelloGpuRenderer {
             resources_seen: HashSet::with_capacity(20),
             window: window.clone(),
             texture_bindings: Default::default(),
+            textures: HashMap::new(),
             #[cfg(feature = "video")]
             frame_textures: Vec::new(),
             presentation: Default::default(),

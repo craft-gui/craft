@@ -18,6 +18,14 @@ use crate::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, Bo
 use crate::theme::{ColorRole, ShapeRole, TypographyRole, scope};
 
 pub trait Element: Clone + AsElement {
+    /// Returns a proxy to the renderer, which we can send commands to.
+    /// In the future, this will be available via global functions, but currently 
+    /// every window gets its own renderer, so we have to store the proxy
+    /// here for now.
+    fn renderer_proxy(&self) -> craft_renderer::RendererProxy {
+        self.with(|element| element.renderer_proxy())
+    }
+
     /// Uses a Material background and provides its paired content color.
     fn set_background_role(&self, role: ColorRole) {
         self.with_mut(|element| {

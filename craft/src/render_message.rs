@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use craft_renderer::RenderList;
+use craft_renderer::{RenderList, RendererProxy};
 #[cfg(not(target_arch = "wasm32"))]
 use craft_renderer::renderer::Renderer;
 
@@ -23,10 +23,12 @@ impl RenderBuffers {
         }
     }
 
-    pub(crate) fn acquire(&self) -> Option<(usize, RenderList)> {
+    pub(crate) fn acquire(&self, renderer: &RendererProxy) -> Option<(usize, RenderList)> {
         let mut slots = self.slots.lock().unwrap();
         let index = slots.iter().position(Option::is_some)?;
-        Some((index, slots[index].take().unwrap()))
+        let mut list = slots[index].take().unwrap();
+        list.set_renderer(renderer.clone());
+        Some((index, list))
     }
 
     pub(crate) fn has_available(&self) -> bool {
@@ -56,6 +58,7 @@ pub enum RenderMessage {
     SetRenderer(Box<dyn Renderer + Send>),
     /// Set the render thread's resource manager.
     SetResourceManager(Arc<ResourceManager>),
+    Gpu(craft_renderer::GpuCommand),
     /// Render a frame.
     DoRender(usize, RenderList, FrameRequest, craft_primitives::geometry::Size<f32>),
     /// Control Vsync.

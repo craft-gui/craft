@@ -25,7 +25,13 @@ pub trait Renderer: Any {
     fn surface_set_clear_color(&mut self, color: Color);
 
     fn set_vsync(&mut self, _enabled: bool) {}
-    
+
+    fn max_texture_dimension_2d(&self) -> u32 {
+        u16::MAX.into()
+    }
+
+    fn gpu_command(&mut self, _command: crate::GpuCommand) {}
+
     fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<ResourceManager>, window: Rectangle);
 
     fn submit(&mut self);

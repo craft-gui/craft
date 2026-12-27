@@ -1,6 +1,6 @@
 pub mod image;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::num::{NonZero, NonZeroU32};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
@@ -26,7 +26,7 @@ use vello_cpu::{Pixmap, RenderContext, Resources};
 
 use winit_core::window::Window;
 
-use crate::RenderCommand;
+use crate::{GpuCommand, RenderCommand, TextureId};
 use crate::helpers::{
     draw_box_shadow, draw_circle, draw_circle_outline, draw_filled_bez_path, draw_rect, draw_rect_outline,
     draw_stroked_bez_path, draw_text, fill_glyphs, push_layer, rgba_to_encoded_u32,
@@ -45,7 +45,8 @@ pub(crate) struct VelloCpuRenderer {
     window_width: u16,
     window_height: u16,
     resources: Resources,
-    images: std::collections::HashMap<RendererResourceId, Arc<Pixmap>>,
+    images: HashMap<RendererResourceId, Arc<Pixmap>>,
+    textures: HashMap<TextureId, Arc<Pixmap>>,
     resource_mapper: ResourceMapper,
     resources_seen: HashSet<RendererResourceId>,
 }
@@ -109,6 +110,7 @@ impl VelloCpuRenderer {
             window_height: height,
             resources: Resources::new(),
             images: Default::default(),
+            textures: HashMap::new(),
             resource_mapper: ResourceMapper::new(),
             resources_seen: HashSet::with_capacity(20),
         }
@@ -126,6 +128,7 @@ impl VelloCpuRenderer {
             window_height: height,
             resources: Resources::new(),
             images: Default::default(),
+            textures: HashMap::new(),
             resource_mapper: ResourceMapper::new(),
             resources_seen: HashSet::with_capacity(20),
         }
@@ -177,6 +180,36 @@ impl Renderer for VelloCpuRenderer {
         self.clear_color = color;
     }
 
+    fn gpu_command(&mut self, command: GpuCommand) {
+        match command {
+            GpuCommand::CreateTexture {
+                id,
+                width,
+                height,
+                image,
+                ..
+            } => {
+                let pixmap = match image {
+                    Some(image) => image::to_pixmap(&image),
+                    None => Some(Pixmap::new(width as u16, height as u16)),
+                };
+                if let Some(pixmap) = pixmap {
+                    self.textures.insert(id, Arc::new(pixmap));
+                }
+            }
+            GpuCommand::WriteTexture { id, image } => {
+                if let Some(texture) = self.textures.get_mut(&id)
+                    && let Some(pixmap) = image::to_pixmap(&image)
+                {
+                    *texture = Arc::new(pixmap);
+                }
+            }
+            GpuCommand::FreeTexture(id) => {
+                self.textures.remove(&id);
+            }
+        }
+    }
+
     fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<CraftResourceManager>, window: Rectangle) {
         self.resources_seen.clear();
 
@@ -222,6 +255,15 @@ impl Renderer for VelloCpuRenderer {
                     // Track the resources used.
                     if let Some(resource) = self.resource_mapper.get(&cmd.resource_id) {
                         self.resources_seen.insert(resource);
+                    }
+                }
+                RenderCommand::DrawTexture(cmd) => {
+                    if let Some(pixmap) = self.textures.get(&cmd.texture.id()) {
+                        crate::helpers::draw_texture(
+                            &mut self.scene,
+                            cmd,
+                            vello_common::paint::ImageSource::Pixmap(pixmap.clone()),
+                        );
                     }
                 }
                 #[cfg(feature = "video")]

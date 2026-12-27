@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use kurbo::Affine;
@@ -8,13 +9,12 @@ use craft_resource_manager::resource::Resource;
 use craft_resource_manager::resource_type::ResourceType;
 
 use vello_common::paint::{ImageSource, TextureRegion};
-use vello_common::peniko::ImageAlphaType;
-use vello_common::pixmap::{PixelMetadata, Pixmap};
+use vello_common::pixmap::premultiply_rgba8;
 use vello_common::{TextureId, kurbo};
 
 use vello_gpu::{Scene, TextureBindings};
 
-use wgpu::util::DeviceExt;
+use crate::{GpuCommand, TextureId as CraftTextureId};
 
 use crate::render_command::DrawImageCmd;
 #[cfg(feature = "video")]
@@ -37,20 +37,14 @@ pub(crate) fn upload_image(
     let resource_id = if let Some(resource_id) = resource_mapper.get(&cmd.resource_id) {
         resource_id
     } else {
-        let pixmap = to_pixmap(image)?;
-        let image_id = resource_mapper
-            .resources
-            .values()
-            .map(|id| id.0)
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)?;
-        upload_texture(
+        let image_id = CraftTextureId::allocate().0;
+        GpuTexture::new(
             device_handle,
             texture_bindings,
             TextureId(image_id),
-            image,
-            pixmap.data_as_u8_slice(),
+            image.get_width(),
+            image.get_height(),
+            Some(image),
         )?;
         let renderer_resource_id = RendererResourceId(image_id);
 
@@ -62,33 +56,22 @@ pub(crate) fn upload_image(
     Some(resource_id)
 }
 
-fn to_pixmap(image: &ImageResource) -> Option<Pixmap> {
-    let width = u16::try_from(image.get_width()).ok().filter(|&v| v > 0)?;
-    let height = u16::try_from(image.get_height()).ok().filter(|&v| v > 0)?;
-    let pixmap = Pixmap::from_parts(
-        image.image.as_raw().clone(),
-        width,
-        height,
-        PixelMetadata::new(ImageAlphaType::Alpha, true),
-    );
-    Some(pixmap)
-}
+pub(super) struct GpuTexture(wgpu::Texture);
 
-fn upload_texture(
-    device_handle: &DeviceHandle,
-    texture_bindings: &mut TextureBindings,
-    id: TextureId,
-    image: &ImageResource,
-    pixels: &[u8],
-) -> Option<()> {
-    let (width, height) = (image.get_width(), image.get_height());
-    let limit = device_handle.device.limits().max_texture_dimension_2d;
-    if width == 0 || height == 0 || width > limit || height > limit {
-        return None;
-    }
-    let texture = device_handle.device.create_texture_with_data(
-        &device_handle.queue,
-        &wgpu::TextureDescriptor {
+impl GpuTexture {
+    fn new(
+        device: &DeviceHandle,
+        bindings: &mut TextureBindings,
+        id: TextureId,
+        width: u32,
+        height: u32,
+        image: Option<&ImageResource>,
+    ) -> Option<Self> {
+        let limit = device.device.limits().max_texture_dimension_2d.min(u16::MAX.into());
+        if width == 0 || height == 0 || width > limit || height > limit {
+            return None;
+        }
+        let texture = Self(device.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Craft image"),
             size: wgpu::Extent3d {
                 width,
@@ -99,14 +82,81 @@ fn upload_texture(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        pixels,
-    );
-    texture_bindings.insert(id, texture.create_view(&Default::default()));
-    Some(())
+        }));
+        if let Some(image) = image {
+            texture.write(&device.queue, image);
+        }
+        bindings.insert(id, texture.0.create_view(&Default::default()));
+        Some(texture)
+    }
+
+    fn write(&self, queue: &wgpu::Queue, image: &ImageResource) {
+        let pixels = image.image.as_raw();
+        // Vello samples premultiplied colors. Opaque video can be uploaded directly.
+        let mut converted;
+        let data = if pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != u8::MAX) {
+            converted = pixels.clone();
+            premultiply_rgba8(&mut converted);
+            &converted
+        } else {
+            pixels
+        };
+        queue.write_texture(
+            self.0.as_image_copy(),
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(self.0.width() * 4),
+                rows_per_image: None,
+            },
+            self.0.size(),
+        );
+    }
+}
+
+pub(super) fn gpu_command(
+    command: GpuCommand,
+    textures: &mut HashMap<CraftTextureId, GpuTexture>,
+    bindings: &mut TextureBindings,
+    device: &DeviceHandle,
+) {
+    match command {
+        GpuCommand::CreateTexture {
+            id,
+            width,
+            height,
+            format: crate::TextureFormat::Rgba8,
+            image,
+        } => {
+            if let Some(texture) = GpuTexture::new(device, bindings, TextureId(id.0), width, height, image.as_deref()) {
+                textures.insert(id, texture);
+            }
+        }
+        GpuCommand::WriteTexture { id, image } => {
+            if let Some(texture) = textures.get(&id) {
+                texture.write(&device.queue, &image);
+            }
+        }
+        GpuCommand::FreeTexture(id) => {
+            if textures.remove(&id).is_some() {
+                bindings.remove(TextureId(id.0));
+            }
+        }
+    }
+}
+
+pub(super) fn draw_texture(
+    cmd: &crate::render_command::DrawTextureCmd,
+    scene: &mut Scene,
+    textures: &HashMap<CraftTextureId, GpuTexture>,
+) {
+    let id = cmd.texture.id();
+    if textures.contains_key(&id) {
+        let source = ImageSource::external_texture(TextureId(id.0), TextureRegion::Full, true);
+        crate::helpers::draw_texture(scene, cmd, source);
+    }
 }
 
 #[cfg(feature = "video")]
@@ -117,13 +167,14 @@ pub(crate) fn draw_image_frame(
     bindings: &mut TextureBindings,
     device: &DeviceHandle,
 ) -> Option<()> {
-    let pixels = cmd.image.image.as_raw();
-    if pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != u8::MAX) {
-        let pixmap = to_pixmap(&cmd.image)?;
-        upload_texture(device, bindings, id, &cmd.image, pixmap.data_as_u8_slice())?;
-    } else {
-        upload_texture(device, bindings, id, &cmd.image, pixels)?;
-    }
+    GpuTexture::new(
+        device,
+        bindings,
+        id,
+        cmd.image.get_width(),
+        cmd.image.get_height(),
+        Some(&cmd.image),
+    )?;
     paint_image(scene, cmd.rect, cmd.transform, &cmd.image, id);
     Some(())
 }

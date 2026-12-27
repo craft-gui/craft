@@ -53,7 +53,7 @@ pub(crate) fn upload_image(
     Some(resource_id)
 }
 
-fn to_pixmap(image: &ImageResource) -> Option<Pixmap> {
+pub(super) fn to_pixmap(image: &ImageResource) -> Option<Pixmap> {
     let width = u16::try_from(image.get_width()).ok().filter(|&v| v > 0)?;
     let height = u16::try_from(image.get_height()).ok().filter(|&v| v > 0)?;
     let pixmap = Pixmap::from_parts(
