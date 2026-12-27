@@ -1,16 +1,13 @@
-pub mod image;
 mod presentation;
 mod render_context;
+mod texture;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft_primitives::Color;
 use craft_primitives::geometry::Rectangle;
 
-use craft_resource_manager::ResourceManager;
-
-use vello_common::TextureId;
 use vello_common::reset::ResetOptions;
 
 use vello_gpu::{
@@ -30,10 +27,6 @@ use crate::helpers::{
 use crate::redraw::request_redraw;
 use crate::render_list::RenderList;
 use crate::renderer::Renderer;
-use crate::resource_mapper::{RendererResourceId, ResourceMapper};
-#[cfg(feature = "video")]
-use crate::vello_gpu::image::draw_image_frame;
-use crate::vello_gpu::image::{draw_image, upload_image};
 use crate::vello_gpu::render_context::{RenderContext, RenderSurface, create_vello_renderer};
 
 const USE_WEBGL: bool = cfg!(all(not(windows), feature = "vello_gpu_renderer_webgl"));
@@ -69,15 +62,10 @@ pub struct VelloGpuRenderer {
     scene: Scene,
     surface_clear_color: Color,
 
-    resource_mapper: ResourceMapper,
-    resources_seen: HashSet<RendererResourceId>,
-
     window: Arc<dyn Window>,
 
     texture_bindings: TextureBindings,
-    textures: HashMap<crate::TextureId, image::GpuTexture>,
-    #[cfg(feature = "video")]
-    frame_textures: Vec<TextureId>,
+    textures: HashMap<crate::TextureId, texture::GpuTexture>,
     presentation: presentation::WindowPresentation,
 }
 
@@ -140,7 +128,7 @@ impl Renderer for VelloGpuRenderer {
 
     fn gpu_command(&mut self, command: crate::GpuCommand) {
         if let RenderState::Active(state) = &self.state {
-            image::gpu_command(
+            texture::gpu_command(
                 command,
                 &mut self.textures,
                 &mut self.texture_bindings,
@@ -149,54 +137,20 @@ impl Renderer for VelloGpuRenderer {
         }
     }
 
-    fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<ResourceManager>, window: Rectangle) {
+    fn prepare(&mut self, render_list: &RenderList, window: Rectangle) {
         let render_state = match &mut self.state {
             RenderState::Active(state) => state,
             _ => panic!("!!!"),
         };
 
-        self.resources_seen.clear();
-        #[cfg(feature = "video")]
-        for id in self.frame_textures.drain(..) {
-            self.texture_bindings.remove(id);
-        }
-
-        // Get the RenderSurface (surface + config)
-        let surface = &render_state.surface;
-
-        let (_renderer, resources) = self.renderers[surface.dev_id].as_mut().unwrap();
-        let device_handle = &self.context.devices[surface.dev_id];
-
+        let (_, resources) = self.renderers[render_state.surface.dev_id].as_mut().unwrap();
         for command in render_list.commands() {
             match command {
                 RenderCommand::DrawCircle(cmd) => draw_circle(&mut self.scene, cmd),
                 RenderCommand::DrawCircleOutline(cmd) => draw_circle_outline(&mut self.scene, cmd),
                 RenderCommand::DrawRect(cmd) => draw_rect(&mut self.scene, cmd),
                 RenderCommand::DrawRectOutline(cmd) => draw_rect_outline(&mut self.scene, cmd),
-                RenderCommand::DrawImage(cmd) => {
-                    if let Some(resource_id) = upload_image(
-                        cmd,
-                        resource_manager.clone(),
-                        &mut self.resource_mapper,
-                        &mut self.texture_bindings,
-                        device_handle,
-                    ) {
-                        draw_image(cmd, &mut self.scene, resource_manager.clone(), resource_id);
-                    }
-
-                    // Track the resources used.
-                    if let Some(resource) = self.resource_mapper.get(&cmd.resource_id) {
-                        self.resources_seen.insert(resource);
-                    }
-                }
-                RenderCommand::DrawTexture(cmd) => image::draw_texture(cmd, &mut self.scene, &self.textures),
-                #[cfg(feature = "video")]
-                RenderCommand::DrawImageFrame(cmd) => {
-                    let id = TextureId(crate::TextureId::allocate().0);
-                    if draw_image_frame(cmd, &mut self.scene, id, &mut self.texture_bindings, device_handle).is_some() {
-                        self.frame_textures.push(id);
-                    }
-                }
+                RenderCommand::DrawTexture(cmd) => texture::draw_texture(cmd, &mut self.scene, &self.textures),
                 RenderCommand::DrawText(cmd) => draw_text(&mut self.scene, cmd, &window, |scene, item| {
                     let run = scene.glyph_run(resources, &item.font);
                     fill_glyphs(run, item, cmd.use_glyph_cache).ok();
@@ -207,18 +161,6 @@ impl Renderer for VelloGpuRenderer {
                 RenderCommand::StrokeBezPath(cmd) => draw_stroked_bez_path(&mut self.scene, cmd),
                 RenderCommand::BoxShadowCmd(cmd) => draw_box_shadow(&mut self.scene, cmd),
             }
-        }
-
-        let has_unseen_resources = self
-            .resource_mapper
-            .get_all_renderer_resource_ids()
-            .any(|resource_id| !self.resources_seen.contains(resource_id));
-        if has_unseen_resources {
-            Self::delete_unseen_resources(
-                &mut self.resources_seen,
-                &mut self.texture_bindings,
-                &mut self.resource_mapper,
-            );
         }
     }
 
@@ -329,13 +271,9 @@ impl VelloGpuRenderer {
             state: RenderState::Suspended,
             scene: Scene::new(width as u16, height as u16),
             surface_clear_color: Color::WHITE,
-            resource_mapper: ResourceMapper::new(),
-            resources_seen: HashSet::with_capacity(20),
             window: window.clone(),
             texture_bindings: Default::default(),
             textures: HashMap::new(),
-            #[cfg(feature = "video")]
-            frame_textures: Vec::new(),
             presentation: Default::default(),
         };
 
@@ -368,22 +306,6 @@ impl VelloGpuRenderer {
         });
 
         vello_renderer
-    }
-
-    pub(crate) fn delete_unseen_resources(
-        resources_seen: &mut HashSet<RendererResourceId>,
-        texture_bindings: &mut TextureBindings,
-        resource_mapper: &mut ResourceMapper,
-    ) {
-        resource_mapper.resources.retain(|_key, value| {
-            if resources_seen.contains(value) {
-                true
-            } else {
-                texture_bindings.remove(TextureId(value.0));
-
-                false
-            }
-        });
     }
 }
 

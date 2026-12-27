@@ -9,11 +9,9 @@ pub mod vello_cpu;
 pub mod blank_renderer;
 #[cfg(any(feature = "vello_cpu_renderer", feature = "vello_gpu_renderer"))]
 pub(crate) mod helpers;
-mod image_adapter;
 pub mod render_command;
 mod render_list;
 mod renderer_type;
-pub mod resource_mapper;
 mod screenshot;
 mod target_item;
 pub mod text_renderer_data;

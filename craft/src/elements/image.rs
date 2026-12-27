@@ -3,9 +3,12 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::sync::Weak as WeakArc;
 
-use craft_renderer::RenderList;
+use craft_renderer::{RenderList, RendererProxy, TextureHandle};
 
+use craft_resource_manager::image::ImageResource;
+use craft_resource_manager::resource::Resource;
 use craft_resource_manager::resource_type::ResourceType;
 use craft_resource_manager::{ResourceId, ResourceManager};
 
@@ -41,9 +44,35 @@ impl WeakImage {
 
 #[derive(Clone)]
 pub(crate) struct ImageInner {
-    is_image_dirty: bool,
+    texture: ImageTexture,
     resource_id: ResourceId,
     element_data: ElementData,
+}
+
+/// The resource can be replaced under the same ID, including by an image of the same size.
+#[derive(Clone, Default)]
+pub(super) struct ImageTexture {
+    source: WeakArc<Resource>,
+    handle: Option<TextureHandle>,
+}
+
+impl ImageTexture {
+    pub(super) fn resolve(
+        &mut self,
+        renderer: &RendererProxy,
+        resources: &ResourceManager,
+        id: &ResourceId,
+    ) -> Option<&TextureHandle> {
+        let resource = resources.get(id)?;
+        if self.source.as_ptr() != Arc::as_ptr(&resource)
+            || self.handle.as_ref().is_none_or(|texture| !renderer.owns(texture))
+        {
+            let image = resource.data.downcast_ref::<ImageResource>()?;
+            self.handle = renderer.create_texture_from_image(Arc::new(image.clone())).ok();
+            self.source = Arc::downgrade(&resource);
+        }
+        self.handle.as_ref()
+    }
 }
 
 impl crate::elements::ElementData for ImageInner {
@@ -92,18 +121,20 @@ impl ElementInternals for ImageInner {
     fn draw(
         &mut self,
         render_list: &mut RenderList,
-        _resource_manager: Arc<ResourceManager>,
-        _scale_factor: f64,
+        resources: Arc<ResourceManager>,
+        scale: f64,
         _text_context: &mut TextContext,
     ) {
         if !self.is_visible() {
             return;
         }
         self.maybe_start_overlay(render_list);
-        self.add_hit_testable(render_list, true, _scale_factor);
-        self.draw_borders(render_list, _scale_factor);
-        let content_rectangle = self.element_data.layout.local_box().content_rectangle();
-        render_list.draw_image(content_rectangle.scale(_scale_factor), self.resource_id.clone());
+        self.add_hit_testable(render_list, true, scale);
+        self.draw_borders(render_list, scale);
+        let rect = self.element_data.layout.local_box().content_rectangle().scale(scale);
+        if let Some(texture) = self.texture.resolve(render_list.renderer(), &resources, &self.resource_id) {
+            render_list.draw_texture(texture, rect);
+        }
         self.maybe_end_overlay(render_list);
     }
 }
@@ -122,7 +153,7 @@ impl Image {
     pub fn new(resource_id: ResourceId) -> Self {
         let inner = Rc::new_cyclic(|me: &Weak<RefCell<ImageInner>>| {
             RefCell::new(ImageInner {
-                is_image_dirty: false,
+                texture: ImageTexture::default(),
                 resource_id: resource_id.clone(),
                 element_data: ElementData::new(me.clone(), false),
             })
@@ -144,7 +175,7 @@ impl Image {
     pub fn dummy() -> Self {
         let inner = Rc::new_cyclic(|me: &Weak<RefCell<ImageInner>>| {
             RefCell::new(ImageInner {
-                is_image_dirty: false,
+                texture: ImageTexture::default(),
                 resource_id: ResourceId::DUMMY,
                 element_data: ElementData::new(me.clone(), false),
             })
@@ -178,7 +209,9 @@ impl Image {
 impl ImageInner {
     /// Sets the resource. If the resource is not yet loaded, it will be loaded asynchronously.
     pub fn set_resource(&mut self, resource_id: ResourceId) {
-        self.is_image_dirty = true;
+        if self.resource_id != resource_id {
+            self.texture = ImageTexture::default();
+        }
         self.resource_id = resource_id.clone();
 
         PENDING_RESOURCES.with_borrow_mut(|pending_resources| {

@@ -4,16 +4,14 @@ use std::sync::Arc;
 
 use craft_primitives::geometry::{Affine, Rectangle};
 use craft_resource_manager::ResourceManager;
-use craft_resource_manager::resource_type::ResourceType;
 
-use crate::app::PENDING_RESOURCES;
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::apply_generic_leaf_layout;
 use crate::elements::traits::clone_element;
 use crate::elements::{AsElement, DynElement, Element, ElementInternals};
 use crate::layout::GummyTree;
 use crate::text::text_context::TextContext;
-use crate::{Brush, ImageResource, RenderList, ResourceId, TextureHandle};
+use crate::{Brush, ImageResource, RenderList, TextureHandle};
 
 #[derive(Clone)]
 pub struct Canvas {
@@ -34,7 +32,7 @@ impl WeakCanvas {
 #[derive(Clone)]
 enum Draw {
     Rect(Rectangle, Brush),
-    Image(Rectangle, ResourceId),
+    Texture(TextureHandle, Rectangle),
     Sprite {
         source: Rectangle,
         destination: Rectangle,
@@ -86,9 +84,8 @@ impl Canvas {
         self.record(Draw::Rect(rect, brush));
     }
 
-    pub fn draw_image(&self, rect: Rectangle, image: ResourceId) {
-        PENDING_RESOURCES.with_borrow_mut(|pending| pending.push_back((image.clone(), ResourceType::Image)));
-        self.record(Draw::Image(rect, image));
+    pub fn draw_texture(&self, texture: &TextureHandle, destination: Rectangle) {
+        self.record(Draw::Texture(texture.clone(), destination));
     }
     
     pub fn set_spritesheet(&self, image: Arc<ImageResource>) {
@@ -164,7 +161,7 @@ impl ElementInternals for CanvasInner {
         self.add_hit_testable(list, true, scale);
         self.draw_borders(list, scale);
         let content = self.data.layout.local_box().content_rectangle().scale(scale);
-        if !self.draws.is_empty() && content.width() > 0.0 && content.height() > 0.0 && !list.culls_rect(content) {
+        if !self.draws.is_empty() && content.width() > 0.0 && content.height() > 0.0 {
             if let Some(sheet) = &self.spritesheet
                 && self
                     .texture
@@ -180,7 +177,7 @@ impl ElementInternals for CanvasInner {
             for draw in &self.draws {
                 match draw {
                     Draw::Rect(rect, brush) => list.draw_rect(rect.scale(scale), brush.clone()),
-                    Draw::Image(rect, image) => list.draw_image(rect.scale(scale), image.clone()),
+                    Draw::Texture(texture, rect) => list.draw_texture(texture, rect.scale(scale)),
                     Draw::Sprite {
                         source,
                         destination,

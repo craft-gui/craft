@@ -17,6 +17,7 @@ use web_time::Instant;
 
 use crate::app::PENDING_RESOURCES;
 use crate::elements::element_data::ElementData;
+use crate::elements::image::ImageTexture;
 use crate::elements::internal_helpers::{apply_generic_container_layout, push_child_to_element};
 use crate::elements::slider::time_label;
 use crate::elements::traits::clone_element;
@@ -104,6 +105,7 @@ struct VideoInner {
     frame_dirty: bool,
     last_upload: u64,
     thumbnail: Option<ResourceId>,
+    thumbnail_texture: ImageTexture,
     show_thumbnail: bool,
     error: Option<String>,
     playing: bool,
@@ -194,6 +196,7 @@ impl Video {
                 frame_dirty: false,
                 last_upload: 0,
                 thumbnail: None,
+                thumbnail_texture: ImageTexture::default(),
                 show_thumbnail: true,
                 error,
                 playing: false,
@@ -261,6 +264,9 @@ impl Video {
             });
         }
         let mut video = self.inner.borrow_mut();
+        if video.thumbnail != thumbnail {
+            video.thumbnail_texture = ImageTexture::default();
+        }
         video.thumbnail = thumbnail;
         video.request_window_redraw();
     }
@@ -812,6 +818,7 @@ impl Clone for VideoInner {
             frame_dirty: false,
             last_upload: 0,
             thumbnail: self.thumbnail.clone(),
+            thumbnail_texture: ImageTexture::default(),
             show_thumbnail: true,
             error,
             playing: false,
@@ -900,18 +907,13 @@ impl ElementInternals for VideoInner {
         if self.upload_frame(render_list.renderer()).is_ok() && self.frame_dirty {
             render_list.request_redraw();
         }
-        let thumbnail = self
-            .thumbnail
-            .as_ref()
-            .filter(|_| self.show_thumbnail)
-            .and_then(|id| resources.get(id).map(|resource| (id, resource)));
-        let thumbnail = thumbnail
-            .as_ref()
-            .and_then(|(id, resource)| resource.data.downcast_ref::<ImageResource>().map(|image| (*id, image)));
-        let dimensions = thumbnail
-            .map(|(_, image)| (image.get_width(), image.get_height()))
-            .or_else(|| self.texture.as_ref().map(|tex| (tex.width(), tex.height())));
-        if let Some((width, height)) = dimensions {
+        let thumbnail = if self.show_thumbnail && let Some(id) = &self.thumbnail {
+            self.thumbnail_texture.resolve(render_list.renderer(), &resources, id)
+        } else {
+            self.thumbnail_texture = ImageTexture::default();
+            None
+        };
+        if let Some(texture) = thumbnail.or(self.texture.as_ref()) {
             let local_box = self.data.layout.local_box();
             let content = local_box.content_rectangle_size();
             let available_height = if self.show_controls && !self.fullscreen {
@@ -921,7 +923,7 @@ impl ElementInternals for VideoInner {
             };
             if content.width > 0.0 && available_height > 0.0 {
                 let origin = local_box.content_rectangle_position();
-                let (image_width, image_height) = (width as f32, height as f32);
+                let (image_width, image_height) = (texture.width() as f32, texture.height() as f32);
                 let fit = (content.width / image_width).min(available_height / image_height);
                 let width = image_width * fit;
                 let height = image_height * fit;
@@ -931,11 +933,7 @@ impl ElementInternals for VideoInner {
                     NonNegativeF32::new(width).unwrap(),
                     NonNegativeF32::new(height).unwrap(),
                 );
-                if let Some((id, _)) = thumbnail {
-                    render_list.draw_image(rect.scale(scale), id.clone());
-                } else if let Some(texture) = &self.texture {
-                    render_list.draw_texture(texture, rect.scale(scale));
-                }
+                render_list.draw_texture(texture, rect.scale(scale));
             }
         }
         self.draw_children(render_list, resources, scale, text);

@@ -1,13 +1,8 @@
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::Arc;
 use std::sync::Mutex;
 
 use craft_renderer::{RenderList, RendererProxy};
 #[cfg(not(target_arch = "wasm32"))]
 use craft_renderer::renderer::Renderer;
-
-#[cfg(not(target_arch = "wasm32"))]
-use craft_resource_manager::ResourceManager;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::perf_stats::FrameStats;
@@ -56,8 +51,6 @@ pub enum RenderMessage {
     SetEventLoopProxy(winit::event_loop::EventLoopProxy),
     /// Set the render thread's renderer.
     SetRenderer(Box<dyn Renderer + Send>),
-    /// Set the render thread's resource manager.
-    SetResourceManager(Arc<ResourceManager>),
     Gpu(craft_renderer::GpuCommand),
     /// Render a frame.
     DoRender(usize, RenderList, FrameRequest, craft_primitives::geometry::Size<f32>),

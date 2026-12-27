@@ -23,7 +23,6 @@ audio = [
     "web-sys/MediaError",
 ]
 video = [
-    "craft_renderer/video",
     "dep:cc",
     "dep:pkg-config",
     "dep:tempfile",

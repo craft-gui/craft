@@ -1,13 +1,7 @@
-pub mod image;
-
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::num::{NonZero, NonZeroU32};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
-
-#[cfg(feature = "video")]
-use image::draw_image_frame;
-use image::{draw_image, upload_image};
 
 use peniko::Color;
 use peniko::kurbo::Affine;
@@ -16,10 +10,12 @@ use craft_primitives::NonNegativeF32;
 use craft_primitives::brush::Brush;
 use craft_primitives::geometry::Rectangle;
 
-use craft_resource_manager::ResourceManager as CraftResourceManager;
+use craft_resource_manager::image::ImageResource;
 
 use softbuffer::Buffer;
 
+use vello_common::peniko::ImageAlphaType;
+use vello_common::pixmap::PixelMetadata;
 use vello_common::reset::ResetOptions;
 
 use vello_cpu::{Pixmap, RenderContext, Resources};
@@ -34,7 +30,6 @@ use crate::helpers::{
 use crate::render_command::DrawRectCmd;
 use crate::render_list::RenderList;
 use crate::renderer::Renderer;
-use crate::resource_mapper::{RendererResourceId, ResourceMapper};
 use crate::screenshot::Screenshot;
 
 pub(crate) struct VelloCpuRenderer {
@@ -45,10 +40,7 @@ pub(crate) struct VelloCpuRenderer {
     window_width: u16,
     window_height: u16,
     resources: Resources,
-    images: HashMap<RendererResourceId, Arc<Pixmap>>,
     textures: HashMap<TextureId, Arc<Pixmap>>,
-    resource_mapper: ResourceMapper,
-    resources_seen: HashSet<RendererResourceId>,
 }
 
 pub struct Surface {
@@ -109,10 +101,7 @@ impl VelloCpuRenderer {
             window_width: width,
             window_height: height,
             resources: Resources::new(),
-            images: Default::default(),
             textures: HashMap::new(),
-            resource_mapper: ResourceMapper::new(),
-            resources_seen: HashSet::with_capacity(20),
         }
     }
 
@@ -127,23 +116,8 @@ impl VelloCpuRenderer {
             window_width: width,
             window_height: height,
             resources: Resources::new(),
-            images: Default::default(),
             textures: HashMap::new(),
-            resource_mapper: ResourceMapper::new(),
-            resources_seen: HashSet::with_capacity(20),
         }
-    }
-
-    pub(crate) fn delete_unseen_resources(&mut self) {
-        self.resource_mapper.resources.retain(|_key, value| {
-            if self.resources_seen.contains(value) {
-                true
-            } else {
-                self.images.remove(value);
-
-                false
-            }
-        });
     }
 }
 
@@ -190,7 +164,7 @@ impl Renderer for VelloCpuRenderer {
                 ..
             } => {
                 let pixmap = match image {
-                    Some(image) => image::to_pixmap(&image),
+                    Some(image) => to_pixmap(image),
                     None => Some(Pixmap::new(width as u16, height as u16)),
                 };
                 if let Some(pixmap) = pixmap {
@@ -199,7 +173,7 @@ impl Renderer for VelloCpuRenderer {
             }
             GpuCommand::WriteTexture { id, image } => {
                 if let Some(texture) = self.textures.get_mut(&id)
-                    && let Some(pixmap) = image::to_pixmap(&image)
+                    && let Some(pixmap) = to_pixmap(image)
                 {
                     *texture = Arc::new(pixmap);
                 }
@@ -210,9 +184,7 @@ impl Renderer for VelloCpuRenderer {
         }
     }
 
-    fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<CraftResourceManager>, window: Rectangle) {
-        self.resources_seen.clear();
-
+    fn prepare(&mut self, render_list: &RenderList, window: Rectangle) {
         // Clear the bg color.
         draw_rect(
             &mut self.scene,
@@ -236,27 +208,6 @@ impl Renderer for VelloCpuRenderer {
                 RenderCommand::DrawRectOutline(cmd) => {
                     draw_rect_outline(&mut self.scene, cmd);
                 }
-                RenderCommand::DrawImage(cmd) => {
-                    if let Some(resource_id) = upload_image(
-                        cmd,
-                        resource_manager.clone(),
-                        &mut self.images,
-                        &mut self.resource_mapper,
-                    ) {
-                        draw_image(
-                            cmd,
-                            &mut self.scene,
-                            resource_manager.clone(),
-                            resource_id,
-                            &self.images,
-                        );
-                    }
-
-                    // Track the resources used.
-                    if let Some(resource) = self.resource_mapper.get(&cmd.resource_id) {
-                        self.resources_seen.insert(resource);
-                    }
-                }
                 RenderCommand::DrawTexture(cmd) => {
                     if let Some(pixmap) = self.textures.get(&cmd.texture.id()) {
                         crate::helpers::draw_texture(
@@ -266,8 +217,6 @@ impl Renderer for VelloCpuRenderer {
                         );
                     }
                 }
-                #[cfg(feature = "video")]
-                RenderCommand::DrawImageFrame(cmd) => draw_image_frame(cmd, &mut self.scene),
                 RenderCommand::DrawText(cmd) => draw_text(&mut self.scene, cmd, &window, |scene, item| {
                     let run = scene.glyph_run(&mut self.resources, &item.font);
                     fill_glyphs(run, item, cmd.use_glyph_cache).expect("Failed to prepare CPU glyph run");
@@ -281,8 +230,6 @@ impl Renderer for VelloCpuRenderer {
                 RenderCommand::DrawCircle(cmd) => draw_circle(&mut self.scene, cmd),
             }
         }
-
-        self.delete_unseen_resources();
     }
 
     fn submit(&mut self) {
@@ -334,4 +281,15 @@ impl VelloCpuRenderer {
 
         buffer
     }
+}
+
+fn to_pixmap(image: Arc<ImageResource>) -> Option<Pixmap> {
+    let width = u16::try_from(image.get_width()).ok().filter(|&v| v > 0)?;
+    let height = u16::try_from(image.get_height()).ok().filter(|&v| v > 0)?;
+    Some(Pixmap::from_parts(
+        Arc::unwrap_or_clone(image).image.into_raw(),
+        width,
+        height,
+        PixelMetadata::new(ImageAlphaType::Alpha, true),
+    ))
 }

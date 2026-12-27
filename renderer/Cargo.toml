@@ -7,7 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-video = []
 vello_cpu_renderer = ["dep:vello_cpu", "dep:softbuffer", "dep:vello_common", "dep:glifo"]
 vello_gpu_renderer = [
     "dep:vello_gpu",

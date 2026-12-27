@@ -1,12 +1,9 @@
 pub use crate::screenshot::Screenshot;
 
 use std::any::Any;
-use std::sync::Arc;
 
 use craft_primitives::Color;
 use craft_primitives::geometry::Rectangle;
-
-use craft_resource_manager::ResourceManager;
 
 use crate::render_list::RenderList;
 
@@ -32,7 +29,7 @@ pub trait Renderer: Any {
 
     fn gpu_command(&mut self, _command: crate::GpuCommand) {}
 
-    fn prepare(&mut self, render_list: &mut RenderList, resource_manager: Arc<ResourceManager>, window: Rectangle);
+    fn prepare(&mut self, render_list: &RenderList, window: Rectangle);
 
     fn submit(&mut self);
 

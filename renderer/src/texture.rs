@@ -8,7 +8,7 @@ use craft_resource_manager::image::ImageResource;
 pub struct TextureId(pub(crate) u64);
 
 impl TextureId {
-    pub(crate) fn allocate() -> Self {
+    fn allocate() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
     }

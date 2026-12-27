@@ -926,14 +926,11 @@ impl WindowInternal {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn install_renderer(&mut self, renderer: Box<dyn Renderer + Send>, resources: Arc<ResourceManager>) {
+    fn install_renderer(&mut self, renderer: Box<dyn Renderer + Send>) {
         self.renderer_proxy.disconnect();
         let limit = renderer.max_texture_dimension_2d();
         self.sender
             .send(RenderMessage::SetRenderer(renderer))
-            .expect("render worker stopped");
-        self.sender
-            .send(RenderMessage::SetResourceManager(resources))
             .expect("render worker stopped");
         let sender = self.sender.downgrade();
         self.renderer_proxy = RendererProxy::new(limit, move |command| {
@@ -1090,7 +1087,7 @@ impl WindowInternal {
                         .runtime
                         .borrow_tokio_runtime()
                         .block_on(renderer_type.create(winit_window.clone()));
-                    self.install_renderer(renderer, craft_app.resource_manager.clone());
+                    self.install_renderer(renderer);
                 }
                 _ => {
                     let window_copy_2 = winit_window.clone();
@@ -1136,10 +1133,7 @@ impl WindowInternal {
             let renderer =
                 self.renderer_type
                     .create_headless(self.window_size.width, self.window_size.height);
-            #[cfg(target_arch = "wasm32")]
             self.install_renderer(renderer);
-            #[cfg(not(target_arch = "wasm32"))]
-            self.install_renderer(renderer, craft_app.resource_manager.clone());
             self.resize_renderer_surface();
             self.render_frame(craft_app);
         }
@@ -1338,7 +1332,7 @@ impl WindowInternal {
         )));
         let scale_factor = self.effective_scale_factor();
 
-        self.draw_transformed(&mut render_list, resource_manager.clone(), scale_factor, text_context);
+        self.draw_transformed(&mut render_list, resource_manager, scale_factor, text_context);
         let build_list = total_start.elapsed();
         let debug_overlay_start = Instant::now();
         self.perf_stats.draw(&mut render_list, text_context, scale_factor);
@@ -1369,7 +1363,7 @@ impl WindowInternal {
                 .unwrap();
             let window = surface_rect(renderer.as_ref());
             let start = Instant::now();
-            renderer.prepare(&mut render_list, resource_manager, window);
+            renderer.prepare(&render_list, window);
             let prepare = start.elapsed();
             let start = Instant::now();
             renderer.submit();
@@ -1443,7 +1437,6 @@ impl WindowInternal {
             rt.block_on(async move {
                 let mut event_loop_proxy: Option<winit::event_loop::EventLoopProxy> = None;
                 let mut renderer: Option<Box<dyn Renderer>> = None;
-                let mut resource_manager: Option<Arc<ResourceManager>> = None;
                 while let Some(message) = receiver.recv().await {
                     match message {
                         RenderMessage::SetEventLoopProxy(proxy) => {
@@ -1452,9 +1445,6 @@ impl WindowInternal {
                         RenderMessage::SetRenderer(mut new_renderer) => {
                             new_renderer.surface_set_clear_color(Color::WHITE);
                             renderer = Some(new_renderer);
-                        }
-                        RenderMessage::SetResourceManager(new_resource_manager) => {
-                            resource_manager = Some(new_resource_manager);
                         }
                         RenderMessage::Gpu(command) => {
                             if let Some(renderer) = &mut renderer {
@@ -1469,11 +1459,9 @@ impl WindowInternal {
                         RenderMessage::Screenshot(reply) => {
                             reply.send(renderer.as_ref().expect("renderer is not initialized").screenshot()).ok();
                         }
-                        RenderMessage::DoRender(buffer_index, mut render_list, request, size) => {
+                        RenderMessage::DoRender(buffer_index, render_list, request, size) => {
                             let mut frame = request.stats;
-                            if let Some(renderer) = &mut renderer
-                                && let Some(resource_manager) = &mut resource_manager
-                            {
+                            if let Some(renderer) = &mut renderer {
                                 let width = size.width.max(1.0);
                                 let height = size.height.max(1.0);
                                 if renderer.surface_width() != width || renderer.surface_height() != height {
@@ -1481,7 +1469,7 @@ impl WindowInternal {
                                 }
                                 let window = surface_rect(renderer.as_ref());
                                 let start = Instant::now();
-                                renderer.prepare(&mut render_list, resource_manager.clone(), window);
+                                renderer.prepare(&render_list, window);
                                 let prepare = start.elapsed();
                                 let start = Instant::now();
                                 if let Some(present) = renderer.submit_frame(request.synchronize_with_window) {
