@@ -122,16 +122,16 @@ impl ElementInternals for ImageInner {
         &mut self,
         render_list: &mut RenderList,
         resources: Arc<ResourceManager>,
-        scale: f64,
+        scale_factor: f64,
         _text_context: &mut TextContext,
     ) {
         if !self.is_visible() {
             return;
         }
         self.maybe_start_overlay(render_list);
-        self.add_hit_testable(render_list, true, scale);
-        self.draw_borders(render_list, scale);
-        let rect = self.element_data.layout.local_box().content_rectangle().scale(scale);
+        self.add_hit_testable(render_list, true, scale_factor);
+        self.draw_borders(render_list, scale_factor);
+        let rect = self.element_data.layout.local_box().content_rectangle().scale(scale_factor);
         if let Some(texture) = self.texture.resolve(render_list.renderer(), &resources, &self.resource_id) {
             render_list.draw_texture(texture, rect);
         }
