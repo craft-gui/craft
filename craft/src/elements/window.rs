@@ -120,7 +120,7 @@ pub struct WindowInternal {
     /// The physical window size from winit.
     pub(crate) window_size: Size<f32>,
     #[cfg(target_arch = "wasm32")]
-    renderer: Option<Arc<std::sync::Mutex<Box<dyn Renderer + Send>>>>,
+    renderer: Option<Arc<craft_runtime::sync::Mutex<Box<dyn Renderer + Send>>>>,
     pub(crate) renderer_proxy: RendererProxy,
     /// A pool of `RenderList` that will be used to render frames.
     ///
@@ -890,7 +890,7 @@ impl WindowInternal {
         let enabled = !self.perf_stats.is_enabled();
         #[cfg(target_arch = "wasm32")]
         if let Some(renderer) = &mut self.renderer {
-            renderer.lock().unwrap().set_vsync(enabled);
+            renderer.try_lock().unwrap().set_vsync(enabled);
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.sender.send(RenderMessage::SetVsync(enabled)).ok();
@@ -948,11 +948,11 @@ impl WindowInternal {
         let limit = renderer.max_texture_dimension_2d();
         renderer.surface_set_clear_color(Color::WHITE);
         // Web rendering is synchronous. We need to keep the uploads on the same thread.
-        let renderer = Arc::new(std::sync::Mutex::new(renderer));
+        let renderer = Arc::new(craft_runtime::sync::Mutex::new(renderer));
         let weak = Arc::downgrade(&renderer);
         self.renderer_proxy = RendererProxy::new(limit, move |command| {
             let renderer = weak.upgrade().ok_or(GpuError::RendererUnavailable)?;
-            renderer.lock().unwrap().gpu_command(command);
+            renderer.try_lock().map_err(|_| GpuError::RendererUnavailable)?.gpu_command(command);
             Ok(())
         });
         self.renderer = Some(renderer);
@@ -975,7 +975,7 @@ impl WindowInternal {
         #[cfg(target_arch = "wasm32")]
         if let Some(renderer) = &mut self.renderer {
             renderer
-                .lock()
+                .try_lock()
                 .unwrap()
                 .resize_surface(self.window_size.width.max(1.0), self.window_size.height.max(1.0));
         }
@@ -1359,7 +1359,7 @@ impl WindowInternal {
                 .renderer
                 .as_ref()
                 .expect("renderer is not initialized")
-                .lock()
+                .try_lock()
                 .unwrap();
             let window = surface_rect(renderer.as_ref());
             let start = Instant::now();
@@ -1399,7 +1399,7 @@ impl WindowInternal {
         self.renderer
             .as_ref()
             .expect("window must be created before taking a screenshot")
-            .lock()
+            .try_lock()
             .unwrap()
             .screenshot()
     }
