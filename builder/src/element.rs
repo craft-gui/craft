@@ -41,7 +41,6 @@ pub trait ElementBuilder: Sized {
         self
     }
 
-    /// Shows this menu on an unhandled context request. Pass `None` to remove it.
     fn context_menu(self, menu: impl Into<Option<ContextMenu>>) -> Self {
         self.element().set_context_menu(menu);
         self

@@ -59,8 +59,7 @@ pub trait Element: Clone + AsElement {
             element.request_window_redraw();
         });
     }
-
-    /// Shows this menu on an unhandled context request.
+    
     fn set_context_menu(&self, menu: impl Into<Option<ContextMenu>>) {
         let menu = menu.into();
         self.with_mut(|element| {
