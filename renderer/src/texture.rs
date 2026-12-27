@@ -138,7 +138,6 @@ impl RendererProxy {
 
     fn send(&self, command: GpuCommand) -> Result<(), GpuError> {
         let destination = self.0.as_ref().ok_or(GpuError::RendererUnavailable)?;
-        // Hold the borrow through the send so disconnect waits for in-flight commands.
         let send = destination.callback.borrow();
         send.as_ref().ok_or(GpuError::RendererUnavailable)?(command)
     }
