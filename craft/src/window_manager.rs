@@ -5,7 +5,7 @@ use smallvec::SmallVec;
 use winit::window::WindowId;
 
 use crate::app::{App, GUMMY_TREE};
-use crate::elements::{ElementData, Window};
+use crate::elements::{ElementData, WeakWindow, Window};
 
 pub(crate) struct WindowManager {
     windows: SmallVec<[Window; 4]>,
@@ -64,7 +64,8 @@ impl WindowManager {
     }
 
     pub fn close_window(&mut self, window: &Window) {
-        while let Some(popup) = self.windows.iter().find(|other| other.is_popup_of(window)).cloned() {
+        let popups = window.popups().to_vec();
+        for popup in popups.iter().filter_map(WeakWindow::upgrade) {
             self.close_window(&popup);
         }
         self.windows.retain(|w| {

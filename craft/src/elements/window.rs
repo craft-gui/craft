@@ -1,6 +1,6 @@
 //! Stores one or more elements.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,6 +28,8 @@ use craft_runtime::runtime::LocalRuntime;
 #[cfg(not(target_arch = "wasm32"))]
 use craft_runtime::sync::mpsc::{UnboundedSender, error::SendError};
 use craft_runtime::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use smallvec::SmallVec;
 
 #[cfg(target_arch = "wasm32")]
 use web_time::{Duration, Instant};
@@ -219,7 +221,10 @@ pub struct WindowInternal {
     /// Per-device pointer capture status.
     pub(crate) pointer_capture: Rc<RefCell<PointerCapture>>,
     advanced_window_fn: Option<WindowConstructor>,
+    /// None if a normal window or a Popup if this window is a popup.
     popup: Option<Popup>,
+    /// All the child popup windows.
+    popups: SmallVec<[WeakWindow; 1]>,
     pub(super) active_menu: Option<WeakWindow>,
     menu_focus_lost: bool,
     pub(crate) close_requested: bool,
@@ -416,7 +421,12 @@ impl Window {
                 activate: false,
             });
         }
+        owner.inner.borrow_mut().popups.push(window.downgrade());
         window
+    }
+
+    pub(crate) fn popups(&self) -> Ref<'_, [WeakWindow]> {
+        Ref::map(self.inner.borrow(), WindowInternal::popups)
     }
 
     pub fn screenshot(&self) -> Screenshot {
@@ -484,14 +494,6 @@ impl Window {
         {
             owner.focus_window();
         }
-    }
-
-    pub(crate) fn is_popup_of(&self, owner: &Window) -> bool {
-        self.inner
-            .borrow()
-            .popup
-            .as_ref()
-            .is_some_and(|popup| popup.owner.inner.as_ptr() == Rc::as_ptr(&owner.inner))
     }
 
     pub(crate) fn wait_for_render(&self) {
@@ -845,6 +847,7 @@ impl WindowInternal {
                 access_tree: access_tree.clone(),
                 advanced_window_fn: f.map(|f| Box::new(f) as WindowConstructor),
                 popup: None,
+                popups: SmallVec::new(),
                 active_menu: None,
                 menu_focus_lost: false,
                 close_requested: false,
@@ -1598,6 +1601,10 @@ impl WindowInternal {
         delta
     }
 
+    fn popups(&self) -> &[WeakWindow] {
+        &self.popups
+    }
+
     pub(super) fn popup_menu(&self) -> Option<&ContextMenu> {
         match &self.popup.as_ref()?.content {
             PopupContent::ContextMenu(menu) => Some(menu),
@@ -1654,6 +1661,15 @@ impl WindowInternal {
     pub fn close_internal(&mut self) {
         self.close_requested = true;
         self.detach_menu();
+        if let Some(owner) = self.popup.as_ref().and_then(|popup| popup.owner.upgrade())
+            && let Some(window) = &self.element_data.window
+        {
+            let mut owner = owner.inner.borrow_mut();
+            owner.popups.retain(|popup| !popup.inner.ptr_eq(window));
+            if owner.active_menu.as_ref().is_some_and(|menu| menu.inner.ptr_eq(window)) {
+                owner.active_menu = None;
+            }
+        }
         self.redraw_requested.set(false);
         self.animation_timer = None;
         if self.winit_window.is_some()
