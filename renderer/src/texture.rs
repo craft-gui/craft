@@ -1,6 +1,8 @@
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+
+use tokio::sync::watch;
 
 use craft_resource_manager::image::ImageResource;
 
@@ -110,7 +112,7 @@ impl TextureHandle {
 type SendCommand = dyn Fn(GpuCommand) -> Result<(), GpuError> + Send + Sync;
 
 struct Destination {
-    send: RwLock<Option<Box<SendCommand>>>,
+    callback: watch::Sender<Option<Box<SendCommand>>>,
     limit: u32,
     submitted: AtomicU64,
 }
@@ -121,7 +123,7 @@ pub struct RendererProxy(Option<Arc<Destination>>);
 impl RendererProxy {
     pub fn new(limit: u32, send: impl Fn(GpuCommand) -> Result<(), GpuError> + Send + Sync + 'static) -> Self {
         Self(Some(Arc::new(Destination {
-            send: RwLock::new(Some(Box::new(send))),
+            callback: watch::Sender::new(Some(Box::new(send))),
             limit: limit.min(u16::MAX.into()),
             submitted: AtomicU64::new(0),
         })))
@@ -130,13 +132,14 @@ impl RendererProxy {
     #[doc(hidden)]
     pub fn disconnect(&self) {
         if let Some(destination) = &self.0 {
-            destination.send.write().unwrap().take();
+            destination.callback.send_replace(None);
         }
     }
 
     fn send(&self, command: GpuCommand) -> Result<(), GpuError> {
         let destination = self.0.as_ref().ok_or(GpuError::RendererUnavailable)?;
-        let send = destination.send.read().unwrap();
+        // Hold the borrow through the send so disconnect waits for in-flight commands.
+        let send = destination.callback.borrow();
         send.as_ref().ok_or(GpuError::RendererUnavailable)?(command)
     }
 

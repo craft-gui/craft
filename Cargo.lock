@@ -808,6 +808,7 @@ dependencies = [
  "glifo",
  "peniko",
  "softbuffer",
+ "tokio",
  "vello_common",
  "vello_cpu",
  "vello_gpu",

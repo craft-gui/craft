@@ -18,6 +18,7 @@ vello_gpu_renderer = [
 vello_gpu_renderer_webgl = ["wgpu/webgl"]
 
 [dependencies]
+tokio.workspace = true
 
 [dependencies.glifo]
 optional = true
