@@ -87,7 +87,12 @@ impl App {
             self.clipboard.receive(&event, context);
         }
         match event {
-            WindowEvent::KeyboardInput { event, .. } => self.on_keyboard_input(window, event),
+            // Winit replays held keys on focus gain. Replaying Enter can reopen a context menu after it is closed.
+            WindowEvent::KeyboardInput { event, is_synthetic, .. }
+                if !is_synthetic || event.state == ElementState::Released =>
+            {
+                self.on_keyboard_input(window, event);
+            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 window.inner.borrow_mut().update_modifiers(modifiers.state());
             }
