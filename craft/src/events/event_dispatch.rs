@@ -9,7 +9,7 @@ use crate::app::{FOCUS, dequeue_event};
 use crate::elements::{DynElement, Element, ElementInternals, Window};
 use crate::events::click::ClickState;
 use crate::events::helpers::{TargetPath, call_user_event_handlers, freeze_target_list, find_target, nearest_common_ancestor};
-use crate::events::{ClickEvent, ContextRequestedEvent, Event, EventKind, PointerEnterEvent, PointerLeaveEvent};
+use crate::events::{ClickEvent, Event, EventKind, PointerEnterEvent, PointerLeaveEvent};
 use crate::events::{PointerButton, PointerId, PointerKind};
 use crate::text::text_context::TextContext;
 
@@ -199,7 +199,6 @@ impl EventDispatcher {
 
     fn maybe_dispatch_pointer_click(
         &self,
-        window: &Window,
         pressed_target: Option<Weak<RefCell<dyn ElementInternals>>>,
         target_was_pointer_captured: bool,
         event_kind: &EventKind,
@@ -208,6 +207,9 @@ impl EventDispatcher {
         let EventKind::PointerUp(button) = event_kind else {
             return;
         };
+        if button.button != Some(PointerButton::Left) {
+            return;
+        }
         let Some(down_target) = pressed_target.and_then(|target| target.upgrade()) else {
             return;
         };
@@ -219,22 +221,8 @@ impl EventDispatcher {
         };
 
         if let Some(target) = click_target {
-            // Only synthesize requests for headless windows and backends that lack them.
-            const NATIVE_CONTEXT_REQUESTS: bool = cfg!(any(
-                windows,
-                target_os = "macos",
-                target_arch = "wasm32",
-                all(unix, not(any(target_vendor = "apple", target_os = "android", target_os = "redox"))),
-            ));
-            let element = DynElement::new(target.clone());
-            let mut event = match button.button {
-                Some(PointerButton::Left) => EventKind::Click(ClickEvent::from_pointer(element, button)),
-                Some(PointerButton::Right) if !NATIVE_CONTEXT_REQUESTS || window.inner.borrow().headless => {
-                    EventKind::ContextRequested(ContextRequestedEvent::new(element, Some(button.position)))
-                }
-                _ => return,
-            };
-            dispatch_event(&mut event, &freeze_target_list(target), text_context);
+            let mut click = EventKind::Click(ClickEvent::from_pointer(DynElement::new(target.clone()), button));
+            dispatch_event(&mut click, &freeze_target_list(target), text_context);
         }
     }
 
@@ -372,7 +360,7 @@ impl EventDispatcher {
             }
         }
 
-        self.maybe_dispatch_pointer_click(&window, pressed_target, is_pointer_captured, event_kind, text_context);
+        self.maybe_dispatch_pointer_click(pressed_target, is_pointer_captured, event_kind, text_context);
 
         if event_kind.is_system_pointer_event() {
             self.previous_targets.clear();
