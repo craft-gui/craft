@@ -1,9 +1,5 @@
-use std::sync::Arc;
-
 use craft_primitives::Color;
 use craft_primitives::geometry::Rectangle;
-
-use craft_resource_manager::ResourceManager;
 
 use crate::render_list::RenderList;
 use crate::renderer::Renderer;
@@ -40,7 +36,7 @@ impl Renderer for BlankRenderer {
     fn surface_set_clear_color(&mut self, _color: Color) {}
 
 
-    fn prepare(&mut self, _render_list: &mut RenderList, _resource_manager: Arc<ResourceManager>, _window: Rectangle) {}
+    fn prepare(&mut self, _render_list: &RenderList, _window: Rectangle) {}
 
     fn submit(&mut self) {}
 }

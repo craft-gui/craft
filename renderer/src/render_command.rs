@@ -4,11 +4,8 @@ use craft_primitives::Color;
 use craft_primitives::brush::Brush;
 use craft_primitives::geometry::{Affine, BezPath, Circle, Rectangle, Vec2};
 
-use craft_resource_manager::ResourceId;
-#[cfg(feature = "video")]
-use craft_resource_manager::image::ImageResource;
-
 use crate::text_renderer_data::{TextRender, TextScroll};
+use crate::TextureHandle;
 
 #[derive(Clone)]
 pub enum RenderCommand {
@@ -16,9 +13,7 @@ pub enum RenderCommand {
     DrawCircleOutline(DrawCircleOutlineCmd),
     DrawRect(DrawRectCmd),
     DrawRectOutline(DrawRectOutlineCmd),
-    DrawImage(DrawImageCmd),
-    #[cfg(feature = "video")]
-    DrawImageFrame(DrawImageFrameCmd),
+    DrawTexture(DrawTextureCmd),
     DrawText(DrawTextCmd),
     PushLayer(PushLayerCmd),
     PopLayer,
@@ -58,17 +53,10 @@ pub struct DrawRectOutlineCmd {
 }
 
 #[derive(Clone)]
-pub struct DrawImageCmd {
+pub struct DrawTextureCmd {
+    pub texture: TextureHandle,
     pub rect: Rectangle,
-    pub resource_id: ResourceId,
-    pub transform: Affine,
-}
-
-#[cfg(feature = "video")]
-#[derive(Clone)]
-pub struct DrawImageFrameCmd {
-    pub rect: Rectangle,
-    pub image: Arc<ImageResource>,
+    pub source: Option<Rectangle>,
     pub transform: Affine,
 }
 

@@ -1,6 +1,7 @@
 pub use crate::elements::audio::{Audio, WeakAudio};
 pub use crate::elements::button::{Button, WeakButton};
 pub use crate::elements::calendar::{Calendar, WeakCalendar};
+pub use crate::elements::canvas::{Canvas, WeakCanvas};
 pub use crate::elements::checkbox::{Checkbox, WeakCheckbox};
 pub use crate::elements::checkboxgroup::{CheckboxGroup, WeakCheckboxGroup};
 #[cfg(feature = "code_highlighting")]
@@ -39,6 +40,7 @@ pub(crate) mod scrollable;
 mod audio;
 pub mod button;
 mod calendar;
+mod canvas;
 mod checkbox;
 mod checkboxgroup;
 #[cfg(feature = "code_highlighting")]

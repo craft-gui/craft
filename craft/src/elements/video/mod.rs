@@ -9,7 +9,7 @@ use std::time::Instant;
 use image::RgbaImage;
 use craft_primitives::NonNegativeF32;
 use craft_primitives::geometry::Rectangle;
-use craft_renderer::RenderList;
+use craft_renderer::{GpuError, RenderList, RendererProxy, TextureHandle};
 use craft_resource_manager::{ResourceId, ResourceManager, image::ImageResource, resource_type::ResourceType};
 use craft_runtime::CraftRuntime;
 #[cfg(target_arch = "wasm32")]
@@ -17,6 +17,7 @@ use web_time::Instant;
 
 use crate::app::PENDING_RESOURCES;
 use crate::elements::element_data::ElementData;
+use crate::elements::image::ImageTexture;
 use crate::elements::internal_helpers::{apply_generic_container_layout, push_child_to_element};
 use crate::elements::slider::time_label;
 use crate::elements::traits::clone_element;
@@ -98,8 +99,13 @@ struct VideoInner {
     controls_deadline: Option<Instant>,
     controls_timer_running: bool,
     player: Option<Player>,
+    // Retain just the newest decode, including while paused, for renderer replacement.
     frame: Option<Arc<ImageResource>>,
+    texture: Option<TextureHandle>,
+    frame_dirty: bool,
+    last_upload: u64,
     thumbnail: Option<ResourceId>,
+    thumbnail_texture: ImageTexture,
     show_thumbnail: bool,
     error: Option<String>,
     playing: bool,
@@ -186,7 +192,11 @@ impl Video {
                 controls_timer_running: false,
                 player,
                 frame: None,
+                texture: None,
+                frame_dirty: false,
+                last_upload: 0,
                 thumbnail: None,
+                thumbnail_texture: ImageTexture::default(),
                 show_thumbnail: true,
                 error,
                 playing: false,
@@ -254,6 +264,9 @@ impl Video {
             });
         }
         let mut video = self.inner.borrow_mut();
+        if video.thumbnail != thumbnail {
+            video.thumbnail_texture = ImageTexture::default();
+        }
         video.thumbnail = thumbnail;
         video.request_window_redraw();
     }
@@ -742,10 +755,34 @@ impl VideoInner {
         }
         self.duration = duration;
         if let Some(image) = state.frame {
-            self.frame = Some(Arc::new(ImageResource { image }));
-            self.request_window_redraw();
+            self.decoded_frame(image);
         }
         state.playing || state.pending
+    }
+
+    fn decoded_frame(&mut self, image: RgbaImage) {
+        self.frame = Some(Arc::new(ImageResource { image }));
+        self.frame_dirty = true;
+        let _ = self.upload_frame(&self.renderer_proxy());
+        self.request_window_redraw();
+    }
+
+    fn upload_frame(&mut self, renderer: &RendererProxy) -> Result<(), GpuError> {
+        let Some(frame) = &self.frame else { return Ok(()) };
+        let submitted = renderer.submitted_frames();
+        if let Some(texture) = &self.texture
+            && renderer.owns(texture)
+            && (!self.frame_dirty || self.last_upload == submitted)
+        {
+            return Ok(());
+        }
+        match &self.texture {
+            Some(texture) if renderer.compatible(texture, frame) => renderer.write_image(texture, frame.clone())?,
+            _ => self.texture = Some(renderer.create_texture_from_image(frame.clone())?),
+        }
+        self.last_upload = submitted;
+        self.frame_dirty = false;
+        Ok(())
     }
 
     fn show_error(&mut self, error: String) {
@@ -777,7 +814,11 @@ impl Clone for VideoInner {
             controls_timer_running: false,
             player,
             frame: None,
+            texture: None,
+            frame_dirty: false,
+            last_upload: 0,
             thumbnail: self.thumbnail.clone(),
+            thumbnail_texture: ImageTexture::default(),
             show_thumbnail: true,
             error,
             playing: false,
@@ -863,15 +904,16 @@ impl ElementInternals for VideoInner {
         self.add_hit_testable(render_list, true, scale);
         self.draw_borders(render_list, scale);
         self.maybe_start_layer(render_list, scale);
-        let thumbnail = self
-            .thumbnail
-            .as_ref()
-            .filter(|_| self.show_thumbnail)
-            .and_then(|id| resources.get(id).map(|resource| (id, resource)));
-        let thumbnail = thumbnail
-            .as_ref()
-            .and_then(|(id, resource)| resource.data.downcast_ref::<ImageResource>().map(|image| (*id, image)));
-        if let Some(image) = thumbnail.map(|(_, image)| image).or(self.frame.as_deref()) {
+        if self.upload_frame(render_list.renderer()).is_ok() && self.frame_dirty {
+            render_list.request_redraw();
+        }
+        let thumbnail = if self.show_thumbnail && let Some(id) = &self.thumbnail {
+            self.thumbnail_texture.resolve(render_list.renderer(), &resources, id)
+        } else {
+            self.thumbnail_texture = ImageTexture::default();
+            None
+        };
+        if let Some(texture) = thumbnail.or(self.texture.as_ref()) {
             let local_box = self.data.layout.local_box();
             let content = local_box.content_rectangle_size();
             let available_height = if self.show_controls && !self.fullscreen {
@@ -881,7 +923,7 @@ impl ElementInternals for VideoInner {
             };
             if content.width > 0.0 && available_height > 0.0 {
                 let origin = local_box.content_rectangle_position();
-                let (image_width, image_height) = (image.get_width() as f32, image.get_height() as f32);
+                let (image_width, image_height) = (texture.width() as f32, texture.height() as f32);
                 let fit = (content.width / image_width).min(available_height / image_height);
                 let width = image_width * fit;
                 let height = image_height * fit;
@@ -891,14 +933,7 @@ impl ElementInternals for VideoInner {
                     NonNegativeF32::new(width).unwrap(),
                     NonNegativeF32::new(height).unwrap(),
                 );
-                if let Some((id, _)) = thumbnail {
-                    render_list.draw_image(rect.scale(scale), id.clone());
-                } else {
-                    #[cfg(feature = "video")]
-                    if let Some(frame) = &self.frame {
-                        render_list.draw_image_frame(rect.scale(scale), frame);
-                    }
-                }
+                render_list.draw_texture(texture, rect.scale(scale));
             }
         }
         self.draw_children(render_list, resources, scale, text);
