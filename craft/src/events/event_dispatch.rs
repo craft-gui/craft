@@ -312,7 +312,6 @@ impl EventDispatcher {
                 targets = freeze_target_list(find_target(&root, request.position, &self.hit_test_targets));
             } else if let Some(focus) = FOCUS.with_borrow(|focus| focus.as_ref().and_then(Weak::upgrade)) {
                 let path = freeze_target_list(focus);
-                // A native context request belongs to the window that received it.
                 if path.last().is_some_and(|node| Rc::ptr_eq(node, &root)) {
                     targets = path;
                 }
