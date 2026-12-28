@@ -9,7 +9,7 @@ use craft_resource_manager::ResourceManager;
 use crate::CraftError;
 use crate::app::{FOCUS, GUMMY_TREE};
 use crate::elements::element_data::ElementData;
-use crate::elements::{DynElement, ElementInternals};
+use crate::elements::{DynElement, ElementInternals, WindowInternal};
 use crate::events::pointer_capture::PointerCapture;
 use crate::layout::GummyTree;
 use crate::text::text_context::TextContext;
@@ -136,6 +136,20 @@ pub(super) fn detach_child(child: &mut dyn ElementInternals) {
         child.on_removed_from_window();
     }
     scope::inherit(child, &ThemeContext::default());
+}
+
+pub(super) fn default_on_removed_from_window<T: ElementInternals + ?Sized>(element: &mut T) {
+    if let Some(layout) = element.scroll_layout_mut() {
+        layout.scroll_state.cancel_scroll();
+    }
+    for child in &element.element_data().children {
+        let mut child = child.inner.borrow_mut();
+        child.element_data_mut().window = None;
+        child.on_removed_from_window();
+    }
+    if !element.element_data().animations.is_empty() {
+        WindowInternal::cancel_element_animations(&element.element_data().me);
+    }
 }
 
 /// Clears focus without queuing an unfocus event.

@@ -12,7 +12,9 @@ use craft_resource_manager::ResourceManager;
 
 use crate::app::{FOCUS, queue_event};
 use crate::elements::element_data::ElementData;
-use crate::elements::internal_helpers::{apply_generic_container_layout, draw_generic_container, push_child_to_element};
+use crate::elements::internal_helpers::{
+    apply_generic_container_layout, default_on_removed_from_window, draw_generic_container, push_child_to_element,
+};
 use crate::elements::traits::clone_element;
 use crate::elements::{AsElement, DynElement, Element, ElementInternals, scrollable};
 use crate::events::{EventKind, ToggleEvent};
@@ -153,15 +155,7 @@ impl ElementInternals for CollapsibleInner {
     }
 
     fn on_removed_from_window(&mut self) {
-        self.element_data.layout.scroll_state.cancel_scroll();
-        for child in &self.element_data.children {
-            let mut child = child.inner.borrow_mut();
-            child.element_data_mut().window = None;
-            child.on_removed_from_window();
-        }
-        if !self.element_data.animations.is_empty() {
-            self.cancel_element_animations();
-        }
+        default_on_removed_from_window(self);
         self.disable_title();
     }
 

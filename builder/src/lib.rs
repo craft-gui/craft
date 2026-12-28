@@ -3,13 +3,14 @@ pub use component::{Component, IntoElement};
 pub use constructors::code_editor;
 pub use constructors::{
     audio, button, calendar, checkbox, checkbox_group, collapsible, collapsible_title, column, container, dropdown,
-    dropdown_item, h1, h2, h3, h4, h5, h6, image, radio, radio_group, row, slider, text, text_area, text_input,
-    tiny_vg, video, window,
+    dropdown_item, h1, h2, h3, h4, h5, h6, image, radio, radio_group, resizable, resizable_handle, resizable_panel,
+    row, slider, text, text_area, text_input, tiny_vg, video, window,
 };
 pub use element::ElementBuilder;
 pub use elements::{
-    AudioBuilder, CalendarBuilder, CollapsibleBuilder, DropdownBuilder, ImageBuilder, RadioBuilder, SliderBuilder,
-    TextAreaBuilder, TextBuilder, TextInputBuilder, TinyVgBuilder, VideoBuilder,
+    AudioBuilder, CalendarBuilder, CollapsibleBuilder, DropdownBuilder, ImageBuilder, RadioBuilder, ResizableBuilder,
+    ResizableHandleBuilder, ResizablePanelBuilder, SliderBuilder, TextAreaBuilder, TextBuilder, TextInputBuilder,
+    TinyVgBuilder, VideoBuilder,
 };
 
 use craft::elements::Element;

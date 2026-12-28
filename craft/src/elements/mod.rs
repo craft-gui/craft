@@ -17,6 +17,9 @@ pub use crate::elements::image::{Image, WeakImage};
 pub use crate::elements::markdown::render_markdown;
 pub use crate::elements::radio::{Radio, WeakRadio};
 pub use crate::elements::radiogroup::{RadioGroup, WeakRadioGroup};
+pub use crate::elements::resizable::{
+    Resizable, ResizableDirection, ResizableHandle, ResizablePanel, WeakResizable, WeakResizableHandle, WeakResizablePanel,
+};
 pub use crate::elements::scrollable::{ScrollOptions, ScrollState, ScrollToBox};
 pub use crate::elements::slider::{Slider, SliderDirection, WeakSlider};
 pub use crate::elements::text::{Text, WeakText};
@@ -60,6 +63,7 @@ mod markdown;
 mod nav;
 mod radio;
 mod radiogroup;
+mod resizable;
 mod slider;
 mod text;
 mod text_area;
