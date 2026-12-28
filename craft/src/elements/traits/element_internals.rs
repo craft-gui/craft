@@ -688,17 +688,7 @@ pub trait ElementInternals: ElementData + Any + Drop {
 
     /// Called when an element is removed from a window's subtree.
     fn on_removed_from_window(&mut self) {
-        if let Some(layout) = self.scroll_layout_mut() {
-            layout.scroll_state.cancel_scroll();
-        }
-        for child in &self.element_data().children {
-            let mut child_borrow = child.inner.borrow_mut();
-            child_borrow.element_data_mut().window = None;
-            child_borrow.on_removed_from_window();
-        }
-        if !self.element_data().animations.is_empty() {
-            WindowInternal::cancel_element_animations(&self.element_data().me);
-        }
+        internal_helpers::default_on_removed_from_window(self);
     }
 
     fn set_pointer_capture(&self, pointer_id: PointerId) {

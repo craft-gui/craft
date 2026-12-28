@@ -11,7 +11,7 @@ use craft_renderer::RenderList;
 use craft_resource_manager::ResourceManager;
 
 use crate::elements::element_data::ElementData;
-use crate::elements::internal_helpers::apply_generic_leaf_layout;
+use crate::elements::internal_helpers::{apply_generic_leaf_layout, default_on_removed_from_window};
 use crate::elements::traits::clone_element;
 use crate::elements::{AsElement, DynElement, Element, ElementData as _, ElementInternals};
 use crate::events::{Event, EventKind, Key, NamedKey, PointerButton, PointerId};
@@ -48,8 +48,11 @@ pub(super) struct ResizableHandleInner {
     data: ElementData,
     grip: bool,
     direction: ResizableDirection,
+    /// The sum of the size of the adjacent panels.
     total: f64,
+    /// Stores the min, max, value, and change increments for the handle.
     range: RangeValue,
+    /// Current drag information.
     drag: Option<Drag>,
 }
 
@@ -163,6 +166,7 @@ impl ResizableHandleInner {
         })
     }
 
+    /// Update the range based on the two adjacent panels.
     pub(super) fn update_range(&mut self, group: &ResizableInner, index: usize) {
         if self.direction != group.direction {
             self.direction = group.direction;
@@ -190,6 +194,7 @@ impl ResizableHandleInner {
         }
     }
 
+    /// Resize two adjacent panels so that the divider lies at the given percentage.
     fn resize(&mut self, value: f64) {
         if self.total <= 0.0 || !value.is_finite() {
             return;
@@ -264,9 +269,7 @@ impl ElementInternals for ResizableHandleInner {
     fn on_removed_from_window(&mut self) {
         self.drag = None;
         self.total = 0.0;
-        if !self.data.animations.is_empty() {
-            self.cancel_element_animations();
-        }
+        default_on_removed_from_window(self);
     }
 
     fn apply_layout(&mut self, tree: &mut GummyTree, order: &mut u32, _: &mut TextContext, scale: f64) {
