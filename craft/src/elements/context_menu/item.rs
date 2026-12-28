@@ -11,12 +11,12 @@ use craft_renderer::RenderList;
 
 use craft_resource_manager::ResourceManager;
 
-use super::{ContextMenu, PopupAnchor, menu_window};
+use super::PopupAnchor;
 use crate::app::queue_event;
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{apply_generic_container_layout, draw_generic_container, push_child_to_element};
 use crate::elements::traits::clone_element;
-use crate::elements::{AsElement, DynElement, Element, ElementInternals, scrollable};
+use crate::elements::{AsElement, DynElement, Element, ElementInternals, WindowType, scrollable};
 use crate::events::{ClickEvent, ClickTrigger, Code, Event, EventKind, Key, NamedKey};
 use crate::geometry::TrblRectangle;
 use crate::layout::GummyTree;
@@ -131,12 +131,14 @@ impl ElementInternals for ContextMenuItemInner {
                         request.prevent_default();
                     }
                     self.open_submenu(matches!(event, EventKind::PointerEnter(_)));
-                } else if let Some(window) = menu_window(&self.element_data) {
+                } else if let Some(window) = self.element_data.window()
+                    && window.window_type() == WindowType::Flyout
+                {
                     if matches!(event, EventKind::Click(_)) {
-                        window.close_menu_chain();
+                        window.close_popup_chain();
                     } else if matches!(event, EventKind::PointerEnter(_)) {
                         self.focus();
-                        ContextMenu::dismiss(&window);
+                        window.dismiss_popup();
                     }
                 }
             }
@@ -166,7 +168,8 @@ impl ElementInternals for ContextMenuItemInner {
             AccessEvent::Expand => self.open_submenu(false),
             AccessEvent::Collapse => {
                 if let Some(menu) = &self.element_data.context_menu
-                    && let Some(popup) = menu_window(&menu.inner.borrow().element_data)
+                    && let Some(popup) = menu.inner.borrow().element_data.window()
+                    && popup.window_type() == WindowType::Flyout
                 {
                     popup.close();
                 }
@@ -183,29 +186,34 @@ impl ContextMenuItemInner {
     }
 
     fn open_submenu(&mut self, hover: bool) {
-        let Some(window) = menu_window(&self.element_data) else {
+        let Some(window) = self.element_data.window() else {
             return;
         };
+        if window.window_type() != WindowType::Flyout {
+            return;
+        }
         let Some(menu) = self.element_data.context_menu.clone() else {
             return;
         };
         if menu.get_parent().is_err() {
             self.focus();
-            let row = self.get_computed_box_transformed().border_rectangle();
-            let key = self
+            let bounds = self.get_computed_box_transformed().border_rectangle();
+            let trigger = self
                 .element_data
                 .access_key
                 .expect("menu item has no accessibility node");
-            menu.show_in(&window, PopupAnchor::MenuItem { row, key, hover });
+            menu.show_in(&window, PopupAnchor::RightOf { bounds, trigger }, !hover);
             self.element_data
                 .access_tree
-                .set_expanded(key, ExpandCollapseState::Expanded);
+                .set_expanded(trigger, ExpandCollapseState::Expanded);
         } else if !hover && self.is_focused() {
             self.unfocus();
-            if let Some(popup) = menu_window(&menu.inner.borrow().element_data) {
-                popup.inner.borrow_mut().activate_submenu();
+            let popup = menu.inner.borrow().element_data.window();
+            if let Some(popup) = popup
+                && popup.window_type() == WindowType::Flyout
+            {
+                popup.activate_popup();
             }
-            menu.focus_first_item();
         }
     }
 }

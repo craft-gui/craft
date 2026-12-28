@@ -61,6 +61,19 @@ pub(crate) fn access_tree() -> CraftAccessTree {
     ACCESS_TREE.with(Clone::clone)
 }
 
+pub(crate) fn popup_visibility_changed(content: &DynElement, visible: bool) {
+    let content = content.borrow();
+    let data = content.element_data();
+    if let Some(key) = data.access_key
+        && data
+            .access_tree
+            .get_node(key)
+            .is_some_and(|node| node.role() == issho::Role::Menu)
+    {
+        data.access_tree.notify_menu_visibility_changed(key, visible);
+    }
+}
+
 // A named container is a group. ARIA prohibits naming a purely generic container.
 // https://www.w3.org/TR/wai-aria-1.2/#namefromprohibited
 pub(crate) fn prepare_label_target(tree: &CraftAccessTree, key: issho::AccessKey) {

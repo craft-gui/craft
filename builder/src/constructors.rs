@@ -5,8 +5,8 @@ use craft::ResourceId;
 use craft::elements::CodeEditor;
 use craft::elements::{
     AsElement, Audio, Button, Calendar, Checkbox, CheckboxGroup, Collapsible, CollapsibleTitle, Container, Dropdown,
-    DropdownItem, Image, Radio, RadioGroup, Resizable, ResizableHandle, ResizablePanel, Slider, Text, TextArea,
-    TextInput, TinyVg, Video, Window,
+    DropdownItem, Image, MenuBar, MenuBarItem, MenuItem, MenuSeparator, Radio, RadioGroup, Resizable, ResizableHandle,
+    ResizablePanel, Slider, Text, TextArea, TextInput, TinyVg, Video, Window,
 };
 
 use crate::Builder;
@@ -63,6 +63,22 @@ pub fn dropdown_item(content: impl AsElement) -> Builder<DropdownItem> {
 
 pub fn image(resource_id: ResourceId) -> Builder<Image> {
     Builder::new(Image::new(resource_id))
+}
+
+pub fn menu_bar() -> Builder<MenuBar> {
+    Builder::new(MenuBar::new())
+}
+
+pub fn menu_bar_item(label: &str) -> Builder<MenuBarItem> {
+    Builder::new(MenuBarItem::new(label))
+}
+
+pub fn menu_item(label: &str) -> Builder<MenuItem> {
+    Builder::new(MenuItem::new(label))
+}
+
+pub fn menu_separator() -> Builder<MenuSeparator> {
+    Builder::new(MenuSeparator::new())
 }
 
 pub fn radio(active_value: std::rc::Rc<std::cell::RefCell<String>>, value: &str, label: &str) -> Builder<Radio> {

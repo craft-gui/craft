@@ -6,21 +6,19 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use gummy::AvailableSpace;
 use issho::Role;
 
 use craft_renderer::RenderList;
 
 use craft_resource_manager::ResourceManager;
 
-use crate::app::{App, GUMMY_TREE};
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{apply_generic_container_layout, draw_generic_container, push_child_to_element};
 use crate::elements::traits::clone_element;
-use crate::elements::window::{PopupAnchor, PopupContent};
-use crate::elements::{AsElement, DynElement, Element, ElementInternals, Window, scrollable};
+use crate::elements::window::PopupAnchor;
+use crate::elements::{AsElement, DynElement, Element, ElementInternals, Window, WindowType, scrollable};
 use crate::events::{Event, EventKind, Key, NamedKey};
-use crate::geometry::{Point, Size, TrblRectangle};
+use crate::geometry::{Point, TrblRectangle};
 use crate::layout::GummyTree;
 use crate::px;
 use crate::style::{Display, FlexDirection};
@@ -124,7 +122,8 @@ impl ElementInternals for ContextMenuInner {
     fn on_event(&mut self, event: &mut EventKind, _text_context: &mut TextContext) {
         if let EventKind::KeyDown(key) = event
             && let Key::Named(mut action) = key.key
-            && let Some(window) = menu_window(&self.element_data)
+            && let Some(window) = self.element_data.window()
+            && window.window_type() == WindowType::Flyout
         {
             // A non-activating submenu can receive keys through its parent's native window.
             if action == NamedKey::Tab {
@@ -136,14 +135,14 @@ impl ElementInternals for ContextMenuInner {
             }
             match action {
                 NamedKey::Escape | NamedKey::ArrowLeft => {
-                    if !ContextMenu::dismiss(&window)
-                        && (action == NamedKey::Escape || window.inner.borrow().parent_menu_window().is_some())
+                    if !window.dismiss_popup()
+                        && (action == NamedKey::Escape || window.parent_flyout().is_some())
                     {
                         window.close();
                     }
                 }
                 NamedKey::ArrowDown | NamedKey::ArrowUp | NamedKey::Home | NamedKey::End => {
-                    ContextMenu::dismiss(&window);
+                    window.dismiss_popup();
                     self.focus_item(action);
                 }
                 _ => return,
@@ -191,71 +190,21 @@ impl ContextMenuInner {
     }
 }
 
-fn menu_window(data: &ElementData) -> Option<Window> {
-    let inner = data.window.as_ref()?.upgrade()?;
-    inner.borrow().popup_menu()?;
-    Some(Window { inner })
-}
-
 impl ContextMenu {
-    pub(super) fn notify_visibility_changed(&self, visible: bool) {
-        let menu = self.inner.borrow();
-        let data = &menu.element_data;
-        if let Some(key) = data.access_key {
-            data.access_tree.notify_menu_visibility_changed(key, visible);
-        }
-    }
-
-    pub(super) fn focus_first_item(&self) {
-        self.inner.borrow_mut().focus_item(NamedKey::Home);
-    }
-
     /// Opens the menu at the host's top-left corner, or at a position in logical
     /// pixels relative to the host window's content area. The host must be in a window.
     pub fn show(&self, host: &impl Element, position: Option<Point>) {
-        let Some(inner) = host.with(|host| host.element_data().window.as_ref().and_then(Weak::upgrade)) else {
+        let Some(owner) = host.with(|host| host.element_data().window()) else {
             return;
         };
         let position = position.unwrap_or_else(|| host.get_computed_box_transformed().position);
-        self.show_in(&Window { inner }, PopupAnchor::Point(position));
+        self.show_in(&owner, PopupAnchor::Point(position), true);
     }
 
-    fn show_in(&self, owner: &Window, anchor: PopupAnchor) {
-        Self::dismiss(owner);
-        if self.get_parent().is_ok() {
-            return;
-        }
-        let popup = Window::popup(owner, anchor, PopupContent::ContextMenu(self.clone()));
-        owner.inner.borrow_mut().active_menu = Some(popup.downgrade());
-    }
-
-    pub(super) fn dismiss(owner: &Window) -> bool {
-        let active = owner.inner.borrow_mut().active_menu.take();
-        if let Some(popup) = active.and_then(|popup| popup.upgrade()) {
-            // Closing is deferred, but a second request can reuse this menu immediately.
-            popup.close();
-            Self::dismiss(&popup);
-            popup.inner.borrow_mut().detach_menu();
-            return true;
-        }
-        false
-    }
-
-    pub(super) fn measure(&self, app: &App) -> Size<f32> {
-        let node = self.inner.borrow().element_data.layout.gummy_node_id();
-        GUMMY_TREE.with_borrow_mut(|tree| {
-            tree.compute_layout(
-                node,
-                gummy::Size {
-                    width: AvailableSpace::MaxContent,
-                    height: AvailableSpace::MaxContent,
-                },
-                app.text_context.borrow_mut().as_mut().unwrap(),
-                app.resource_manager.clone(),
-            );
-            let size = tree.get_layout(node).size;
-            Size::new(size.width.ceil().max(1.0), size.height.ceil().max(1.0))
-        })
+    fn show_in(&self, owner: &Window, anchor: PopupAnchor, active: bool) {
+        owner.show_popup(anchor, self.clone(), active, |menu| {
+            menu.inner.borrow_mut().focus_item(NamedKey::Home);
+        });
     }
 
     /// Creates a new [`WeakContextMenu`] reference to this element.

@@ -1,8 +1,8 @@
 use craft::elements::{
-    AsElement, Audio, Calendar, Collapsible, Dropdown, Element, Image, Radio, Resizable, ResizableDirection,
+    AsElement, Audio, Calendar, Collapsible, Dropdown, Element, Image, MenuItem, Radio, Resizable, ResizableDirection,
     ResizableHandle, ResizablePanel, Slider, SliderDirection, Text, TextArea, TextInput, TinyVg, Video,
 };
-use craft::events::CalendarDateSelectedEvent;
+use craft::events::{CalendarDateSelectedEvent, Shortcut};
 use craft::style::Unit;
 use craft::text::RangedStyles;
 use craft::{Brush, Color, Gradient, ResourceId};
@@ -60,6 +60,19 @@ pub trait TextInputBuilder: ElementBuilder<Element = TextInput> {
     }
 }
 impl<B: ElementBuilder<Element = TextInput>> TextInputBuilder for B {}
+
+pub trait MenuItemBuilder: ElementBuilder<Element = MenuItem> {
+    fn icon(self, icon: impl AsElement) -> Self {
+        self.element().set_icon(icon);
+        self
+    }
+
+    fn shortcut(self, shortcut: Shortcut) -> Self {
+        self.element().set_shortcut(shortcut);
+        self
+    }
+}
+impl<B: ElementBuilder<Element = MenuItem>> MenuItemBuilder for B {}
 
 pub trait ResizableBuilder: ElementBuilder<Element = Resizable> {
     fn direction(self, direction: ResizableDirection) -> Self {

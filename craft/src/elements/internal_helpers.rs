@@ -9,7 +9,7 @@ use craft_resource_manager::ResourceManager;
 use crate::CraftError;
 use crate::app::{FOCUS, GUMMY_TREE};
 use crate::elements::element_data::ElementData;
-use crate::elements::{DynElement, ElementInternals, WindowInternal};
+use crate::elements::{DynElement, ElementInternals, WindowInternal, menu_bar};
 use crate::events::pointer_capture::PointerCapture;
 use crate::layout::GummyTree;
 use crate::text::text_context::TextContext;
@@ -77,6 +77,9 @@ pub(crate) fn push_child(
             );
         }
     }
+    if !parent.is_window() && let Some(window) = parent.element_data().window() {
+        menu_bar::update_menu_bars(&mut window.inner.borrow_mut().menu_bars, &DynElement::new(child), true);
+    }
     parent.request_window_redraw();
 }
 
@@ -94,6 +97,9 @@ pub(crate) fn remove_child<T: ElementInternals + ?Sized>(
 
     let child = children.remove(position);
     parent.on_child_removed(&child);
+    if !parent.is_window() && let Some(window) = parent.element_data().window() {
+        menu_bar::update_menu_bars(&mut window.inner.borrow_mut().menu_bars, &child, false);
+    }
 
     // Remove the parent reference.
     child.inner.borrow_mut().element_data_mut().parent = None;

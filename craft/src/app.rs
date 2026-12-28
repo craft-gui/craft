@@ -254,7 +254,7 @@ impl App {
         }
         for window in windows.iter().rev() {
             if window.should_close() {
-                window.restore_menu_owner_focus();
+                window.restore_popup_owner_focus();
                 self.close_window(window);
             } else {
                 window.on_about_to_wait();

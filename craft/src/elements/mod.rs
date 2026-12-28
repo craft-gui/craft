@@ -15,6 +15,8 @@ pub use crate::elements::dyn_element::{DynElement, WeakDynElement};
 pub use crate::elements::image::{Image, WeakImage};
 #[cfg(feature = "markdown")]
 pub use crate::elements::markdown::render_markdown;
+pub use crate::elements::menu_bar::{MenuBar, MenuBarItem, MenuItem, WeakMenuBar, WeakMenuBarItem, WeakMenuItem};
+pub use crate::elements::menu_separator::{MenuSeparator, WeakMenuSeparator};
 pub use crate::elements::radio::{Radio, WeakRadio};
 pub use crate::elements::radiogroup::{RadioGroup, WeakRadioGroup};
 pub use crate::elements::resizable::{
@@ -28,7 +30,7 @@ pub use crate::elements::text_input::{TextInput, TextInputInner, WeakTextInput};
 pub use crate::elements::tinyvg::{TinyVg, WeakTinyVg};
 pub use crate::elements::traits::{AsElement, Element, ElementData, ElementInternals};
 pub use crate::elements::video::{Video, WeakVideo};
-pub use crate::elements::window::{WeakWindow, Window};
+pub use crate::elements::window::{WeakWindow, Window, WindowType};
 
 pub(crate) use crate::elements::element_id_map::ElementIdMap;
 pub(crate) use crate::elements::radio::RadioInner;
@@ -59,6 +61,8 @@ mod element_id_map;
 mod image;
 #[cfg(feature = "markdown")]
 mod markdown;
+mod menu_bar;
+mod menu_separator;
 #[expect(dead_code, reason = "Nav and NavItem are still under development.")]
 mod nav;
 mod radio;
