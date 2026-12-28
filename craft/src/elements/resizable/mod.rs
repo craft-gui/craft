@@ -23,6 +23,7 @@ mod handle;
 mod panel;
 
 use handle::ResizableHandleInner;
+use panel::ResizablePanelInner;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum ResizableDirection {
@@ -157,6 +158,13 @@ impl ElementInternals for ResizableInner {
     fn set_flex_direction(&mut self, _: FlexDirection) {}
 
     fn push(&mut self, child: DynElement) {
+        child.with(|element| {
+            let element = element as &dyn Any;
+            assert!(
+                element.is::<ResizablePanelInner>() || element.is::<ResizableHandleInner>(),
+                "Resizable only accepts ResizablePanel and ResizableHandle as direct children"
+            );
+        });
         push_child_to_element(self, child.inner);
     }
 }
