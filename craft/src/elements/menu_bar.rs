@@ -13,7 +13,7 @@ use crate::elements::internal_helpers::{
     apply_generic_container_layout, draw_generic_container, push_child_to_element,
 };
 use crate::elements::traits::clone_element;
-use crate::elements::{AsElement, DynElement, Element, ElementInternals, WeakDynElement, Window, WindowType};
+use crate::elements::{AsElement, DynElement, Element, ElementInternals, Window, WindowType};
 use crate::events::{ClickEvent, ClickTrigger, Event, EventKind, Key, KeyboardEvent, NamedKey};
 use crate::geometry::TrblRectangle;
 use crate::layout::GummyTree;
@@ -141,35 +141,27 @@ impl ElementInternals for MenuBarInner {
     }
 }
 
-pub(super) fn update_menu_bars(bars: &mut Vec<WeakDynElement>, child: &DynElement, attached: bool) {
-    let element = child.borrow();
-    if (&*element as &dyn Any).is::<MenuBarInner>() {
-        if attached {
-            bars.push(child.downgrade());
-        } else {
-            bars.retain(|bar| bar.upgrade().is_some_and(|bar| bar != *child));
-        }
+fn find_shortcut(element: &dyn ElementInternals, key: &KeyboardEvent) -> Option<DynElement> {
+    let data = element.element_data();
+    if data.children.is_empty() || !element.is_visible() || data.accessibility_hidden {
+        return None;
     }
-    for child in element.get_children() {
-        update_menu_bars(bars, child, attached);
+    if (element as &dyn Any).is::<MenuBarInner>()
+        && let Some(target) = item::find_shortcut(&data.children, key)
+    {
+        return Some(target);
     }
+    data.children.iter().find_map(|child| find_shortcut(&*child.borrow(), key))
 }
 
-pub(super) fn shortcut_target(window: &Window, key: &KeyboardEvent) -> Option<DynElement> {
+fn shortcut_target(window: &Window, key: &KeyboardEvent) -> Option<DynElement> {
     let owner = if window.window_type() == WindowType::Flyout {
         let trigger = window.popup_root().inner.borrow().popup_trigger()?;
         trigger.borrow().element_data().window()?
     } else {
         window.clone()
     };
-    owner.inner.borrow().menu_bars.iter().filter_map(WeakDynElement::upgrade).find_map(|bar| {
-        let bar = bar.borrow();
-        let data = bar.element_data();
-        if data.access_tree.is_hidden(data.access_key?) {
-            return None;
-        }
-        item::find_shortcut(&data.children, key)
-    })
+    owner.with(|root| find_shortcut(root, key))
 }
 
 pub(super) fn handle_shortcut(window: &Window, key: &KeyboardEvent, text: &mut TextContext) -> bool {

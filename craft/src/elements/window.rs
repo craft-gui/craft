@@ -46,7 +46,7 @@ use crate::accessibility::CraftAccessTree;
 use crate::app::{App, GUMMY_TREE, WINDOW_MANAGER};
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{apply_generic_container_layout, draw_generic_container, push_child_to_element};
-use crate::elements::{menu_bar, scrollable, AsElement, DynElement, Element, ElementInternals, WeakDynElement};
+use crate::elements::{AsElement, DynElement, Element, ElementInternals, scrollable};
 use crate::events::pointer_capture::PointerCapture;
 use crate::events::{EventDispatcher, EventKind, Ime, KeyboardEvent, PointerKind, PointerScrollEvent};
 use crate::layout::GummyTree;
@@ -161,7 +161,6 @@ pub struct WindowInternal {
     /// All the child popup windows.
     popups: SmallVec<[WeakWindow; 1]>,
     active_popup: Option<WeakWindow>,
-    pub(super) menu_bars: Vec<WeakDynElement>,
     pub(crate) close_requested: bool,
     /// The window title.
     title: Option<String>,
@@ -274,12 +273,7 @@ impl ElementInternals for WindowInternal {
     }
 
     fn push(&mut self, child: DynElement) {
-        push_child_to_element(self, child.inner.clone());
-        menu_bar::update_menu_bars(&mut self.menu_bars, &child, true);
-    }
-
-    fn on_child_removed(&mut self, child: &DynElement) {
-        menu_bar::update_menu_bars(&mut self.menu_bars, child, false);
+        push_child_to_element(self, child.inner);
     }
 
     fn pointer_capture(&self) -> Option<Rc<RefCell<PointerCapture>>> {
@@ -778,7 +772,6 @@ impl WindowInternal {
                 popup: None,
                 popups: SmallVec::new(),
                 active_popup: None,
-                menu_bars: Vec::new(),
                 close_requested: false,
                 title: title.map(|title| title.to_string()),
                 renderer_type,
