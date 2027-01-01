@@ -9,7 +9,7 @@ use issho::{AccessEvent, IsshoError, Role};
 use craft_renderer::RenderList;
 use craft_resource_manager::ResourceManager;
 
-use super::menu;
+use super::menu::Menu;
 use crate::app::queue_event;
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{
@@ -144,7 +144,7 @@ enum OpenMode {
 struct MenuItemInner {
     data: ElementData,
     kind: ItemKind,
-    menu: Option<Container>,
+    menu: Option<Menu>,
     shortcut: Option<Shortcut>,
 }
 
@@ -274,7 +274,7 @@ impl MenuItemInner {
         push_child_to_element(self, hint.inner);
     }
 
-    fn menu(&self) -> Result<&Container, CraftError> {
+    fn menu(&self) -> Result<&Menu, CraftError> {
         self.menu.as_ref().ok_or(CraftError::ElementNotFound)
     }
 
@@ -315,7 +315,7 @@ impl MenuItemInner {
             NamedKey::Home
         };
         owner.show_popup(anchor, menu, mode != OpenMode::Hover, move |menu| {
-            menu::focus(menu, action)
+            menu.inner.borrow_mut().focus_item(action);
         });
         self.set_expanded(ExpandCollapseState::Expanded);
     }
@@ -352,7 +352,7 @@ impl ElementInternals for MenuItemInner {
     fn deep_clone(&self) -> DynElement {
         let inner = clone_element::<Self, _>(self, |_, _| None);
         if let Some(menu) = &self.menu {
-            inner.borrow_mut().menu = Some(Container {
+            inner.borrow_mut().menu = Some(Menu {
                 inner: clone_element(&*menu.inner.borrow(), |_, _| None),
             });
             inner.borrow().set_expanded(ExpandCollapseState::Collapsed);
@@ -380,7 +380,7 @@ impl ElementInternals for MenuItemInner {
             menu.push_child(child);
             return;
         }
-        let menu = menu::new();
+        let menu = Menu::new();
         if let Some(key) = self.data.access_key
             && let Some(label) = self.data.access_tree.accessible_name(key)
         {
