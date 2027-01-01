@@ -1,4 +1,5 @@
 pub use item::{MenuBarItem, MenuItem, WeakMenuBarItem, WeakMenuItem};
+pub use menu::{Menu, WeakMenu};
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -146,18 +147,23 @@ fn find_shortcut(element: &dyn ElementInternals, key: &KeyboardEvent) -> Option<
     if data.children.is_empty() || !element.is_visible() || data.accessibility_hidden {
         return None;
     }
-    if (element as &dyn Any).is::<MenuBarInner>()
-        && let Some(target) = item::find_shortcut(&data.children, key)
-    {
-        return Some(target);
+    let container = element as &dyn Any;
+    if container.is::<MenuBarInner>() || container.is::<menu::MenuInner>() {
+        return item::find_shortcut(&data.children, key);
     }
-    data.children.iter().find_map(|child| find_shortcut(&*child.borrow(), key))
+    data.children
+        .iter()
+        .find_map(|child| find_shortcut(&*child.borrow(), key))
 }
 
 fn shortcut_target(window: &Window, key: &KeyboardEvent) -> Option<DynElement> {
     let owner = if window.window_type() == WindowType::Flyout {
-        let trigger = window.popup_root().inner.borrow().popup_trigger()?;
-        trigger.borrow().element_data().window()?
+        let root = window.popup_root();
+        let trigger = root.inner.borrow().popup_trigger();
+        match trigger {
+            Some(trigger) => trigger.borrow().element_data().window()?,
+            None => root,
+        }
     } else {
         window.clone()
     };

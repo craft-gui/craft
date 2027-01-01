@@ -1,7 +1,6 @@
 use crate::elements::element_data::ElementData;
-use crate::elements::{ContextMenu, ContextMenuItem, Element, ElementInternals, Text, Window};
+use crate::elements::{Element, ElementInternals, Menu, MenuItem, Window};
 use crate::events::{ContextRequestedEvent, Event, PointerButton, PointerButtonEvent};
-use crate::px;
 
 #[derive(Clone, Copy)]
 pub(super) enum TextAction {
@@ -43,9 +42,8 @@ pub(super) fn show_text_menu(
     };
 
     let target = host.to_dyn_element().downgrade();
-    let menu = ContextMenu::column();
+    let menu = Menu::new();
     menu.set_accessibility_label("Text");
-    menu.set_min_width(px(144));
     for &action in actions {
         let label = match action {
             TextAction::Undo => "Undo",
@@ -56,11 +54,7 @@ pub(super) fn show_text_menu(
             TextAction::Delete => "Delete",
             TextAction::SelectAll => "Select All",
         };
-        let item = ContextMenuItem::row();
-        item.set_accessibility_label(label);
-        let text = Text::new(label);
-        text.set_selectable(false);
-        item.push_child(text);
+        let item = MenuItem::new(label);
         let target = target.clone();
         item.add_click_listener(move |_| {
             if let Some(target) = target.upgrade() {

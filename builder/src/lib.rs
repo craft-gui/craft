@@ -3,7 +3,7 @@ pub use component::{Component, IntoElement};
 pub use constructors::code_editor;
 pub use constructors::{
     audio, button, calendar, checkbox, checkbox_group, collapsible, collapsible_title, column, container, dropdown,
-    dropdown_item, h1, h2, h3, h4, h5, h6, image, menu_bar, menu_bar_item, menu_item, menu_separator, radio,
+    dropdown_item, h1, h2, h3, h4, h5, h6, image, menu, menu_bar, menu_bar_item, menu_item, menu_separator, radio,
     radio_group, resizable, resizable_handle, resizable_panel, row, slider, text, text_area, text_input, tiny_vg,
     video, window,
 };
@@ -14,7 +14,7 @@ pub use elements::{
     TextInputBuilder, TinyVgBuilder, VideoBuilder,
 };
 
-use craft::elements::Element;
+use craft::elements::{Element, Menu};
 
 mod component;
 mod constructors;
@@ -38,6 +38,12 @@ impl<E: Element> Builder<E> {
 impl<E: Element> From<E> for Builder<E> {
     fn from(element: E) -> Self {
         Self::new(element)
+    }
+}
+
+impl From<Builder<Menu>> for Option<Menu> {
+    fn from(menu: Builder<Menu>) -> Self {
+        Some(menu.build())
     }
 }
 

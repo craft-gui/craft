@@ -9,7 +9,7 @@ use issho::{AccessEvent, IsshoError, Role};
 use craft_renderer::RenderList;
 use craft_resource_manager::ResourceManager;
 
-use super::menu::Menu;
+use super::menu::{Menu, OpenMode};
 use crate::app::queue_event;
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{
@@ -45,8 +45,10 @@ impl WeakMenuBarItem {
 
 impl MenuBarItem {
     pub fn new(label: &str) -> Self {
+        let text = Text::new(label);
+        text.set_selectable(false);
         Self {
-            inner: MenuItemInner::new(label, ItemKind::Bar),
+            inner: MenuItemInner::new(text, ItemKind::Bar),
         }
     }
 
@@ -87,8 +89,15 @@ impl WeakMenuItem {
 
 impl MenuItem {
     pub fn new(label: &str) -> Self {
+        let text = Text::new(label);
+        text.set_selectable(false);
+        text.set_flex_grow(1.0);
+        Self::with_content(text)
+    }
+
+    pub fn with_content(content: impl AsElement) -> Self {
         Self {
-            inner: MenuItemInner::new(label, ItemKind::Row),
+            inner: MenuItemInner::new(content, ItemKind::Row),
         }
     }
 
@@ -133,13 +142,6 @@ enum ItemKind {
     Row,
 }
 
-#[derive(PartialEq, Eq)]
-enum OpenMode {
-    First,
-    Last,
-    Hover,
-}
-
 #[derive(Clone)]
 struct MenuItemInner {
     data: ElementData,
@@ -165,7 +167,7 @@ impl crate::elements::ElementData for MenuItemInner {
 }
 
 impl MenuItemInner {
-    fn new(label: &str, kind: ItemKind) -> Rc<RefCell<Self>> {
+    fn new(content: impl AsElement, kind: ItemKind) -> Rc<RefCell<Self>> {
         let inner = Rc::new_cyclic(|me: &Weak<RefCell<Self>>| {
             let mut data = ElementData::new(me.clone(), false);
             data.set_accessibility_role(Role::MenuItem);
@@ -194,8 +196,6 @@ impl MenuItemInner {
                 shortcut: None,
             })
         });
-        let text = Text::new(label);
-        text.set_selectable(false);
         if kind == ItemKind::Row {
             let slot = Container::row();
             slot.set_accessibility_hidden(true);
@@ -204,9 +204,9 @@ impl MenuItemInner {
             slot.set_align_items(AlignItems::Center);
             slot.set_justify_content(JustifyContent::Center);
             push_child_to_element(&mut *inner.borrow_mut(), slot.inner);
-            text.set_flex_grow(1.0);
         }
-        push_child_to_element(&mut *inner.borrow_mut(), text.inner);
+        let content = content.with(|element| element.to_dyn_element());
+        push_child_to_element(&mut *inner.borrow_mut(), content.inner);
         inner
     }
 
@@ -219,24 +219,7 @@ impl MenuItemInner {
         slot.remove_all_children();
         slot.push_child(icon);
         if let Some(menu) = self.parent() {
-            Self::align_icons(menu.borrow().get_children());
-        }
-    }
-
-    fn align_icons(children: &[DynElement]) {
-        let slots: Vec<_> = children
-            .iter()
-            .filter_map(|child| {
-                let child = child.borrow();
-                let item = (&*child as &dyn Any).downcast_ref::<Self>()?;
-                (item.kind == ItemKind::Row && item.is_visible()).then(|| item.icon_slot().clone())
-            })
-            .collect();
-        let has_icons = slots.iter().any(|slot| slot.get_first_child().is_ok());
-        for slot in slots {
-            if slot.borrow().is_visible() != has_icons {
-                slot.set_display(if has_icons { Display::Flex } else { Display::None });
-            }
+            align_icons(menu.borrow().get_children());
         }
     }
 
@@ -301,7 +284,6 @@ impl MenuItemInner {
         if self.kind == ItemKind::Row && owner.window_type() != WindowType::Flyout {
             return;
         }
-        Self::align_icons(menu.inner.borrow().get_children());
         self.focus();
         let bounds = self.get_computed_box_transformed().border_rectangle();
         let trigger = self.data.access_key.expect("menu item has no accessibility node");
@@ -309,14 +291,7 @@ impl MenuItemInner {
             ItemKind::Bar => PopupAnchor::Below { bounds, trigger },
             ItemKind::Row => PopupAnchor::RightOf { bounds, trigger },
         };
-        let action = if mode == OpenMode::Last {
-            NamedKey::End
-        } else {
-            NamedKey::Home
-        };
-        owner.show_popup(anchor, menu, mode != OpenMode::Hover, move |menu| {
-            menu.inner.borrow_mut().focus_item(action);
-        });
+        menu.show_in(&owner, anchor, mode);
         self.set_expanded(ExpandCollapseState::Expanded);
     }
 
@@ -331,6 +306,23 @@ impl MenuItemInner {
 
     fn queue_click(&self, trigger: ClickTrigger) {
         queue_event(EventKind::Click(ClickEvent::new(self.to_dyn_element(), trigger)));
+    }
+}
+
+pub(super) fn align_icons(children: &[DynElement]) {
+    let slots: Vec<_> = children
+        .iter()
+        .filter_map(|child| {
+            let child = child.borrow();
+            let item = (&*child as &dyn Any).downcast_ref::<MenuItemInner>()?;
+            (item.kind == ItemKind::Row && item.is_visible()).then(|| item.icon_slot().clone())
+        })
+        .collect();
+    let has_icons = slots.iter().any(|slot| slot.get_first_child().is_ok());
+    for slot in slots {
+        if slot.borrow().is_visible() != has_icons {
+            slot.set_display(if has_icons { Display::Flex } else { Display::None });
+        }
     }
 }
 
@@ -428,6 +420,9 @@ impl ElementInternals for MenuItemInner {
     }
 
     fn on_event(&mut self, event: &mut EventKind, _: &mut TextContext) {
+        if event.is_default_prevented() {
+            return;
+        }
         match event {
             EventKind::PointerEnter(_) | EventKind::Focus(_) if self.kind == ItemKind::Bar => {
                 let active = self
@@ -450,6 +445,12 @@ impl ElementInternals for MenuItemInner {
                     self.focus();
                     window.dismiss_popup();
                 }
+            }
+            EventKind::ContextRequested(request)
+                if self.kind == ItemKind::Row && self.menu.is_some() && self.data.context_menu.is_none() =>
+            {
+                request.prevent_default();
+                self.open(OpenMode::First);
             }
             EventKind::Click(_) => {
                 if self.menu.is_some() {
@@ -490,6 +491,9 @@ impl ElementInternals for MenuItemInner {
             AccessEvent::Invoke => self.queue_click(ClickTrigger::Accessibility),
             AccessEvent::Expand => self.open(OpenMode::First),
             AccessEvent::Collapse => self.close(),
+            AccessEvent::ShowContextMenu if self.kind == ItemKind::Row && self.menu.is_some() => {
+                return self.data.request_context_menu();
+            }
             _ => return self.data.on_access_event(event),
         }
         Ok(())

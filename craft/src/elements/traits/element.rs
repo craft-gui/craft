@@ -11,7 +11,7 @@ use smol_str::SmolStr;
 use crate::{LiveSetting, CraftError, Role, accessibility};
 use crate::app::queue_event;
 use crate::elements::scrollable::{ScrollOptions, ScrollState};
-use crate::elements::{AsElement, ContextMenu, DynElement};
+use crate::elements::{AsElement, DynElement, Menu};
 use crate::events::PointerId;
 use crate::events::{CheckboxToggledEvent, ClickEvent, ContextRequestedEvent, CustomEvent, EventCallbackKind, EventKind, EventListenerOptions, FocusEvent, KeyboardEvent, PointerButtonEvent, PointerCaptureEvent, PointerEnterEvent, PointerLeaveEvent, PointerMovedEvent, RadioValueChangedEvent, ScrollEvent, SliderValueChangedEvent, TextInputChangedEvent, TextInputSubmittedEvent, ToggleEvent, UnfocusEvent};
 use crate::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, BoxSizing, Display, FlexDirection, FlexWrap, FontStyle, FontWeight, JustifyContent, Overflow, Position, ScrollbarColor, TextAlign, Underline, Unit};
@@ -61,7 +61,7 @@ pub trait Element: Clone + AsElement {
         });
     }
     
-    fn set_context_menu(&self, menu: impl Into<Option<ContextMenu>>) {
+    fn set_context_menu(&self, menu: impl Into<Option<Menu>>) {
         let menu = menu.into();
         self.with_mut(|element| {
             let data = element.element_data_mut();
@@ -69,21 +69,11 @@ pub trait Element: Clone + AsElement {
             let Some(key) = data.access_key else { return };
             let Some(mut node) = data.access_tree.get_node_mut(key) else { return };
             node.set_keyboard_focusable(data.context_menu.is_some().then_some(true));
-            if node.role() == Role::MenuItem {
-                drop(node);
-                use issho::ExpandCollapseState::ExpandCollapseState;
-                let state = match &data.context_menu {
-                    None => ExpandCollapseState::LeafNode,
-                    Some(menu) if menu.get_parent().is_ok() => ExpandCollapseState::Expanded,
-                    Some(_) => ExpandCollapseState::Collapsed,
-                };
-                data.access_tree.set_expanded(key, state);
-            }
         });
     }
 
     /// Returns this element's context menu.
-    fn get_context_menu(&self) -> Option<ContextMenu> {
+    fn get_context_menu(&self) -> Option<Menu> {
         self.with(|element| element.element_data().context_menu.clone())
     }
 

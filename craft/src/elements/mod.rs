@@ -9,13 +9,14 @@ pub use crate::elements::codeeditor::{CodeEditor, WeakCodeEditor};
 pub use crate::elements::collapsible::collapsible_title::{CollapsibleTitle, WeakCollapsibleTitle};
 pub use crate::elements::collapsible::{Collapsible, WeakCollapsible};
 pub use crate::elements::container::{Container, WeakContainer};
-pub use crate::elements::context_menu::{ContextMenu, ContextMenuItem, WeakContextMenu, WeakContextMenuItem};
 pub use crate::elements::dropdown::{Dropdown, DropdownItem, WeakDropdown, WeakDropdownItem};
 pub use crate::elements::dyn_element::{DynElement, WeakDynElement};
 pub use crate::elements::image::{Image, WeakImage};
 #[cfg(feature = "markdown")]
 pub use crate::elements::markdown::render_markdown;
-pub use crate::elements::menu_bar::{MenuBar, MenuBarItem, MenuItem, WeakMenuBar, WeakMenuBarItem, WeakMenuItem};
+pub use crate::elements::menu_bar::{
+    Menu, MenuBar, MenuBarItem, MenuItem, WeakMenu, WeakMenuBar, WeakMenuBarItem, WeakMenuItem,
+};
 pub use crate::elements::menu_separator::{MenuSeparator, WeakMenuSeparator};
 pub use crate::elements::radio::{Radio, WeakRadio};
 pub use crate::elements::radiogroup::{RadioGroup, WeakRadioGroup};
@@ -52,7 +53,6 @@ mod checkboxgroup;
 mod codeeditor;
 mod collapsible;
 mod container;
-mod context_menu;
 mod dropdown;
 mod dyn_element;
 mod element_data;

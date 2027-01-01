@@ -1,4 +1,4 @@
-//! The flyout owned by a menu bar item or a submenu row.
+//! The popup shared by menu bars, context menus, and submenus.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -10,9 +10,10 @@ use craft_resource_manager::ResourceManager;
 use crate::elements::element_data::ElementData;
 use crate::elements::internal_helpers::{apply_generic_container_layout, draw_generic_container, push_child_to_element};
 use crate::elements::traits::clone_element;
-use crate::elements::{AsElement, DynElement, Element, ElementInternals, WindowType, scrollable};
+use crate::elements::window::PopupAnchor;
+use crate::elements::{AsElement, DynElement, Element, ElementInternals, Window, WindowType, scrollable};
 use crate::events::{Event, EventKind, Key, NamedKey};
-use crate::geometry::TrblRectangle;
+use crate::geometry::{Point, TrblRectangle};
 use crate::layout::GummyTree;
 use crate::style::{Display, FlexDirection};
 use crate::text::text_context::TextContext;
@@ -20,8 +21,32 @@ use crate::theme::ColorRole;
 use crate::{Role, px};
 
 #[derive(Clone)]
-pub(super) struct Menu {
+pub struct Menu {
     pub(super) inner: Rc<RefCell<MenuInner>>,
+}
+
+impl From<&Menu> for Option<Menu> {
+    fn from(menu: &Menu) -> Self {
+        Some(menu.clone())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct WeakMenu {
+    inner: Weak<RefCell<MenuInner>>,
+}
+
+impl WeakMenu {
+    pub fn upgrade(&self) -> Option<Menu> {
+        self.inner.upgrade().map(|inner| Menu { inner })
+    }
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum OpenMode {
+    First,
+    Last,
+    Hover,
 }
 
 #[derive(Clone)]
@@ -29,8 +54,14 @@ pub(super) struct MenuInner {
     element_data: ElementData,
 }
 
+impl Default for Menu {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Menu {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         let inner = Rc::new_cyclic(|me: &Weak<RefCell<MenuInner>>| {
             let mut element_data = ElementData::new(me.clone(), true);
             element_data.set_accessibility_role(Role::Menu);
@@ -43,6 +74,32 @@ impl Menu {
             RefCell::new(MenuInner { element_data })
         });
         Self { inner }
+    }
+
+    pub fn downgrade(&self) -> WeakMenu {
+        WeakMenu {
+            inner: Rc::downgrade(&self.inner),
+        }
+    }
+
+    pub fn show(&self, host: &impl Element, position: Option<Point>) {
+        let Some(owner) = host.with(|host| host.element_data().window()) else {
+            return;
+        };
+        let position = position.unwrap_or_else(|| host.get_computed_box_transformed().position);
+        self.show_in(&owner, PopupAnchor::Point(position), OpenMode::First);
+    }
+
+    pub(super) fn show_in(&self, owner: &Window, anchor: PopupAnchor, mode: OpenMode) {
+        super::item::align_icons(&self.inner.borrow().element_data.children);
+        let action = if mode == OpenMode::Last {
+            NamedKey::End
+        } else {
+            NamedKey::Home
+        };
+        owner.show_popup(anchor, self.clone(), mode != OpenMode::Hover, move |menu| {
+            menu.inner.borrow_mut().focus_item(action);
+        });
     }
 }
 
@@ -135,7 +192,7 @@ impl ElementInternals for MenuInner {
 }
 
 impl MenuInner {
-    pub(super) fn focus_item(&mut self, action: NamedKey) {
+    fn focus_item(&mut self, action: NamedKey) {
         let items: Vec<_> = self
             .element_data
             .children

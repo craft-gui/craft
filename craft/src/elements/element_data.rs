@@ -12,7 +12,7 @@ use crate::accessibility::CraftAccessTree;
 use crate::app::{ELEMENTS, GUMMY_TREE, queue_event};
 use crate::elements::element_id::create_unique_element_id;
 use crate::elements::scrollable::{ScrollState, apply_scroll_layout};
-use crate::elements::{ContextMenu, DynElement, ElementInternals, Window, WindowInternal};
+use crate::elements::{DynElement, ElementInternals, Menu, Window, WindowInternal};
 use crate::events::{ContextRequestedEvent, EventCallback, EventCallbackKind, EventKind};
 use crate::geometry::TrblRectangle;
 use crate::layout::layout::Layout;
@@ -44,7 +44,7 @@ pub struct ElementData {
     pub(crate) children: Vec<DynElement>,
 
     /// The element's context menu.
-    pub(crate) context_menu: Option<ContextMenu>,
+    pub(crate) context_menu: Option<Menu>,
 
     /// A user-defined id for the element.
     pub id: Option<SmolStr>,

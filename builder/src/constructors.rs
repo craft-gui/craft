@@ -5,7 +5,7 @@ use craft::ResourceId;
 use craft::elements::CodeEditor;
 use craft::elements::{
     AsElement, Audio, Button, Calendar, Checkbox, CheckboxGroup, Collapsible, CollapsibleTitle, Container, Dropdown,
-    DropdownItem, Image, MenuBar, MenuBarItem, MenuItem, MenuSeparator, Radio, RadioGroup, Resizable, ResizableHandle,
+    DropdownItem, Image, Menu, MenuBar, MenuBarItem, MenuItem, MenuSeparator, Radio, RadioGroup, Resizable, ResizableHandle,
     ResizablePanel, Slider, Text, TextArea, TextInput, TinyVg, Video, Window,
 };
 
@@ -63,6 +63,10 @@ pub fn dropdown_item(content: impl AsElement) -> Builder<DropdownItem> {
 
 pub fn image(resource_id: ResourceId) -> Builder<Image> {
     Builder::new(Image::new(resource_id))
+}
+
+pub fn menu() -> Builder<Menu> {
+    Builder::new(Menu::new())
 }
 
 pub fn menu_bar() -> Builder<MenuBar> {
@@ -166,7 +170,15 @@ mod tests {
     use craft::geometry::{Point, Size};
     use craft::{RendererType, px};
 
-    use crate::{ElementBuilder, column, container, row};
+    use crate::{ElementBuilder, column, container, menu, menu_item, row};
+
+    #[test]
+    fn menu_builder_attaches_directly_to_a_context_menu_host() {
+        let item = menu_item("Copy").build();
+        let host = container().context_menu(menu().push(&item)).build();
+        let menu = host.get_context_menu().unwrap();
+        assert!(menu.get_first_child().unwrap() == item);
+    }
 
     #[test]
     fn nested_rows_and_columns_apply_gaps_on_their_respective_axes() {
