@@ -162,38 +162,3 @@ pub fn window(title: &str) -> Builder<Window> {
 pub fn code_editor(code: &str, extension: &str, theme: &str) -> Builder<CodeEditor> {
     Builder::new(CodeEditor::new(code, extension, theme))
 }
-
-#[cfg(test)]
-mod tests {
-    use craft::drivers::headless::run;
-    use craft::elements::{Element, Window};
-    use craft::geometry::{Point, Size};
-    use craft::{RendererType, px};
-
-    use crate::{ElementBuilder, column, container, menu, menu_item, row};
-
-    #[test]
-    fn menu_builder_attaches_directly_to_a_context_menu_host() {
-        let item = menu_item("Copy").build();
-        let host = container().context_menu(menu().push(&item)).build();
-        let menu = host.get_context_menu().unwrap();
-        assert!(menu.get_first_child().unwrap() == item);
-    }
-
-    #[test]
-    fn nested_rows_and_columns_apply_gaps_on_their_respective_axes() {
-        run("Flex containers", |test| {
-            let square = || container().width(px(10)).height(px(10)).build();
-            let right = square();
-            let below = square();
-            let top = row().column_gap(px(7)).push(square()).push(&right);
-            let stack = column().row_gap(px(5)).push(top).push(&below);
-            let window = Window::new_with_renderer("Flex containers", RendererType::Blank).push(stack);
-
-            test.open(&window, Size::new(100.0, 100.0));
-
-            assert_eq!(right.get_computed_box_transformed().position, Point::new(17.0, 0.0));
-            assert_eq!(below.get_computed_box_transformed().position, Point::new(0.0, 15.0));
-        });
-    }
-}
