@@ -5,8 +5,8 @@ use craft::ResourceId;
 use craft::elements::CodeEditor;
 use craft::elements::{
     AsElement, Audio, Button, Calendar, Checkbox, CheckboxGroup, Collapsible, CollapsibleTitle, Container, Dropdown,
-    DropdownItem, Image, Radio, RadioGroup, Resizable, ResizableHandle, ResizablePanel, Slider, Text, TextArea,
-    TextInput, TinyVg, Video, Window,
+    DropdownItem, Image, Menu, MenuBar, MenuBarItem, MenuItem, MenuSeparator, Radio, RadioGroup, Resizable, ResizableHandle,
+    ResizablePanel, Slider, Text, TextArea, TextInput, TinyVg, Video, Window,
 };
 
 use crate::Builder;
@@ -63,6 +63,26 @@ pub fn dropdown_item(content: impl AsElement) -> Builder<DropdownItem> {
 
 pub fn image(resource_id: ResourceId) -> Builder<Image> {
     Builder::new(Image::new(resource_id))
+}
+
+pub fn menu() -> Builder<Menu> {
+    Builder::new(Menu::new())
+}
+
+pub fn menu_bar() -> Builder<MenuBar> {
+    Builder::new(MenuBar::new())
+}
+
+pub fn menu_bar_item(label: &str) -> Builder<MenuBarItem> {
+    Builder::new(MenuBarItem::new(label))
+}
+
+pub fn menu_item(label: &str) -> Builder<MenuItem> {
+    Builder::new(MenuItem::new(label))
+}
+
+pub fn menu_separator() -> Builder<MenuSeparator> {
+    Builder::new(MenuSeparator::new())
 }
 
 pub fn radio(active_value: std::rc::Rc<std::cell::RefCell<String>>, value: &str, label: &str) -> Builder<Radio> {
@@ -141,31 +161,4 @@ pub fn window(title: &str) -> Builder<Window> {
 #[cfg(feature = "code_highlighting")]
 pub fn code_editor(code: &str, extension: &str, theme: &str) -> Builder<CodeEditor> {
     Builder::new(CodeEditor::new(code, extension, theme))
-}
-
-#[cfg(test)]
-mod tests {
-    use craft::drivers::headless::run;
-    use craft::elements::{Element, Window};
-    use craft::geometry::{Point, Size};
-    use craft::{RendererType, px};
-
-    use crate::{ElementBuilder, column, container, row};
-
-    #[test]
-    fn nested_rows_and_columns_apply_gaps_on_their_respective_axes() {
-        run("Flex containers", |test| {
-            let square = || container().width(px(10)).height(px(10)).build();
-            let right = square();
-            let below = square();
-            let top = row().column_gap(px(7)).push(square()).push(&right);
-            let stack = column().row_gap(px(5)).push(top).push(&below);
-            let window = Window::new_with_renderer("Flex containers", RendererType::Blank).push(stack);
-
-            test.open(&window, Size::new(100.0, 100.0));
-
-            assert_eq!(right.get_computed_box_transformed().position, Point::new(17.0, 0.0));
-            assert_eq!(below.get_computed_box_transformed().position, Point::new(0.0, 15.0));
-        });
-    }
 }

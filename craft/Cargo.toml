@@ -75,7 +75,7 @@ features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"]
 
 [dependencies.issho]
 git = "https://github.com/craft-gui/issho.git"
-rev = "4c4cb0fe34ee3d0d149e7df119a67cb0b1f5207d"
+rev = "d54ee65438b42c8d54e5ef9549eb93dd792082c6"
 
 [dependencies.smallvec]
 version = "1.16.6"

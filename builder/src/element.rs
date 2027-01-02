@@ -5,7 +5,7 @@ use craft::Gradient;
 use craft::LiveSetting;
 use craft::Role;
 use craft::elements::Element;
-use craft::elements::{AsElement, ContextMenu, ScrollOptions};
+use craft::elements::{AsElement, Menu, ScrollOptions};
 use craft::events::{CheckboxToggledEvent, ClickEvent, ContextRequestedEvent, CustomEvent, DropdownItemSelectedEvent, EventCallbackKind, EventListenerOptions, FocusEvent, KeyboardEvent, PointerButtonEvent, PointerCaptureEvent, PointerEnterEvent, PointerLeaveEvent, PointerMovedEvent, RadioValueChangedEvent, ScrollEvent, SliderValueChangedEvent, TextInputChangedEvent, TextInputSubmittedEvent, ToggleEvent, UnfocusEvent};
 use craft::style::{AlignContent, AlignItems, AlignSelf, Animation, BoxShadow, BoxSizing, Display, FlexDirection, FlexWrap, FontStyle, FontWeight, JustifyContent, Overflow, Position, ScrollbarColor, TextAlign, Unit};
 use craft::theme::{ColorRole, ShapeRole, TypographyRole};
@@ -41,7 +41,7 @@ pub trait ElementBuilder: Sized {
         self
     }
 
-    fn context_menu(self, menu: impl Into<Option<ContextMenu>>) -> Self {
+    fn context_menu(self, menu: impl Into<Option<Menu>>) -> Self {
         self.element().set_context_menu(menu);
         self
     }

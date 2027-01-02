@@ -1,10 +1,10 @@
-use craft::elements::{Button, Container, ContextMenu, ContextMenuItem, Element, Text};
+use craft::elements::{Button, Container, Element, Menu, MenuItem, Text};
 use craft::events::Event;
 use craft::px;
 use craft::style::TextAlign;
 use craft::theme::{ColorRole, ShapeRole, TypographyRole};
 
-use craft_builder::{Component, ElementBuilder, TextBuilder};
+use craft_builder::{Component, ElementBuilder, MenuItemBuilder, TextBuilder};
 
 pub(super) struct ContextMenuDemo {
     swatch: Text,
@@ -29,40 +29,27 @@ impl Component<Container> for ContextMenuDemo {
 
     fn view(&self) -> Container {
         let color_item = |label: &'static str, color: ColorRole| {
-            ContextMenuItem::row()
-                .accessibility_label(label)
-                .push(
+            MenuItem::new(label)
+                .icon(
                     Container::new()
                         .width(px(16))
                         .height(px(16))
                         .shape_role(ShapeRole::Small)
                         .background_role(color),
                 )
-                .push(Text::new(label).selectable(false))
                 .on_click(move |_| (label, color))
         };
-        let more_colors = ContextMenu::column()
-            .width(px(176))
-            .accessibility_label("More colors")
-            .push(color_item("Error", ColorRole::Error))
-            .push(color_item("Outline", ColorRole::Outline))
-            .push(color_item("Inverse", ColorRole::InverseSurface));
-        let menu = ContextMenu::column()
+        let menu = Menu::new()
             .width(px(176))
             .accessibility_label("Swatch color")
             .push(color_item("Primary", ColorRole::Primary))
             .push(color_item("Secondary", ColorRole::Secondary))
             .push(color_item("Tertiary", ColorRole::Tertiary))
             .push(
-                ContextMenuItem::row()
-                    .accessibility_label("More colors")
-                    .context_menu(more_colors)
-                    .push(Text::new("More colors").selectable(false).flex_grow(1.0))
-                    .push(
-                        Text::new("›")
-                            .selectable(false)
-                            .typography_role(TypographyRole::TitleLarge),
-                    ),
+                MenuItem::new("More colors")
+                    .push(color_item("Error", ColorRole::Error))
+                    .push(color_item("Outline", ColorRole::Outline))
+                    .push(color_item("Inverse", ColorRole::InverseSurface)),
             );
 
         Container::column()

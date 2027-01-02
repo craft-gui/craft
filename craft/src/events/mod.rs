@@ -7,6 +7,7 @@ pub use winit::event::{ElementState, Ime, Modifiers, MouseButton, MouseButton as
 pub use winit::keyboard::{Key, KeyCode as Code, KeyLocation as Location, ModifiersState as KeyboardModifiers, NamedKey};
 
 pub use crate::events::mouse_wheel::MouseWheel;
+pub use crate::events::shortcut::Shortcut;
 
 pub(crate) use event_dispatch::EventDispatcher;
 
@@ -22,6 +23,7 @@ use winit::dpi::{LogicalPosition, PhysicalPosition};
 use winit::event::{ButtonSource, KeyEvent, PointerSource};
 
 use crate::elements::DynElement;
+use crate::text::text_context::TextContext;
 
 pub(crate) mod pointer_capture;
 
@@ -29,6 +31,7 @@ mod click;
 mod event_dispatch;
 mod helpers;
 mod mouse_wheel;
+mod shortcut;
 
 /// Pointer Info similar to the web's PointerId.
 #[derive(Clone, Copy, Debug, Eq)]
@@ -988,6 +991,11 @@ pub enum EventKind {
 }
 
 impl EventKind {
+    pub(crate) fn dispatch_to_target(&mut self, text_context: &mut TextContext) {
+        let targets = helpers::freeze_target_list(self.target().inner);
+        event_dispatch::dispatch_event(self, &targets, text_context);
+    }
+
     pub(super) fn is_system_pointer_event(&self) -> bool {
         matches!(
             self,

@@ -16,6 +16,7 @@ mod context_menu;
 mod dropdown;
 mod gradients;
 mod image;
+mod menu_bar;
 mod multiple_windows;
 mod overlay;
 mod radio_buttons;
@@ -71,6 +72,7 @@ pub(super) fn examples() -> impl IntoIterator<Item = GalleryExample> {
         GalleryExample::new("Text Input", text_input::TextInputDemo::new()),
         GalleryExample::new("Dropdown", dropdown::DropdownDemo),
         GalleryExample::titled("Context Menu", context_menu::ContextMenuDemo::new()),
+        GalleryExample::titled("Menu Bar", menu_bar::MenuBarDemo::new()),
         GalleryExample::new("Text", text::TextDemo),
         GalleryExample::new("Variable Fonts", variable_fonts::VariableFontsDemo::new()),
         GalleryExample::new("TinyVG", tinyvg::TinyVgDemo),

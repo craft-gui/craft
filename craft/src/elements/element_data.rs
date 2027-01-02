@@ -12,7 +12,7 @@ use crate::accessibility::CraftAccessTree;
 use crate::app::{ELEMENTS, GUMMY_TREE, queue_event};
 use crate::elements::element_id::create_unique_element_id;
 use crate::elements::scrollable::{ScrollState, apply_scroll_layout};
-use crate::elements::{ContextMenu, DynElement, ElementInternals, WindowInternal};
+use crate::elements::{DynElement, ElementInternals, Menu, Window, WindowInternal};
 use crate::events::{ContextRequestedEvent, EventCallback, EventCallbackKind, EventKind};
 use crate::geometry::TrblRectangle;
 use crate::layout::layout::Layout;
@@ -44,7 +44,7 @@ pub struct ElementData {
     pub(crate) children: Vec<DynElement>,
 
     /// The element's context menu.
-    pub(crate) context_menu: Option<ContextMenu>,
+    pub(crate) context_menu: Option<Menu>,
 
     /// A user-defined id for the element.
     pub id: Option<SmolStr>,
@@ -152,9 +152,13 @@ impl ElementData {
         Ok(())
     }
 
+    pub(crate) fn window(&self) -> Option<Window> {
+        self.window.as_ref()?.upgrade().map(|inner| Window { inner })
+    }
+
     pub(crate) fn request_context_menu(&self) -> Result<(), IsshoError> {
         let key = self.access_key.ok_or(IsshoError::NoContextMenu)?;
-        if self.window.as_ref().and_then(Weak::upgrade).is_none()
+        if self.window().is_none()
             || !self.style.get_visible()
             || self.style.get_display() == Display::None
             || self.access_tree.is_hidden(key)

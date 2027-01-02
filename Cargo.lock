@@ -2100,7 +2100,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 [[package]]
 name = "issho"
 version = "0.2.2"
-source = "git+https://github.com/craft-gui/issho.git?rev=4c4cb0fe34ee3d0d149e7df119a67cb0b1f5207d#4c4cb0fe34ee3d0d149e7df119a67cb0b1f5207d"
+source = "git+https://github.com/craft-gui/issho.git?rev=d54ee65438b42c8d54e5ef9549eb93dd792082c6#d54ee65438b42c8d54e5ef9549eb93dd792082c6"
 dependencies = [
  "atspi-common",
  "hashbrown 0.17.1",
